@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any, Never
 
@@ -611,15 +612,16 @@ def test_cheapshark_acquirer_leaves_retry_after_none_when_header_is_missing(
 
 
 @pytest.mark.parametrize(
-    "invalid_value",
+    "unsupported_retry_after",
     [
         "later",
         "-1",
         "",
     ],
 )
-def test_cheapshark_acquirer_ignores_invalid_retry_after_values(
-    invalid_value: str,
+def test_cheapshark_acquirer_falls_back_and_warns_for_unsupported_retry_after(
+    unsupported_retry_after: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     endpoint = "https://www.cheapshark.com/api/1.0/games"
     user_agent = "MarketPipelineTest/0.1"
@@ -634,7 +636,7 @@ def test_cheapshark_acquirer_ignores_invalid_retry_after_values(
         final_url="https://api.cheapshark.com/api/1.0/games?id=612",
         headers={
             "Content-Type": "application/json",
-            "Retry-After": invalid_value,
+            "Retry-After": unsupported_retry_after,
         },
         content=content,
     )
@@ -646,7 +648,26 @@ def test_cheapshark_acquirer_ignores_invalid_retry_after_values(
         user_agent=user_agent,
     )
 
-    result = acquirer.acquire(game_id)
+    with caplog.at_level(
+        logging.WARNING,
+        logger="market_pipeline.acquisition.cheapshark_acquirer",
+    ):
+        result = acquirer.acquire(game_id)
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "market_pipeline.acquisition.cheapshark_acquirer"
+    ]
+
+    assert len(records) == 1
+    record, = records
+    assert record.levelname == "WARNING"
+    assert record.getMessage() == (
+        'event="unsupported Retry-After value" '
+        "status_code=429 "
+        f"raw_retry_after={unsupported_retry_after!r}"
+    )
 
     assert fake_transport.called_url == endpoint
     assert fake_transport.called_params == {"id": 612}

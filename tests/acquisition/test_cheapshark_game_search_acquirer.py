@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -317,17 +318,18 @@ def test_cheapshark_game_search_acquirer_leaves_retry_after_none_when_header_is_
 
 
 @pytest.mark.parametrize(
-    "invalid_retry_after",
+    "unsupported_retry_after",
     ["later", "-5"],
 )
-def test_cheapshark_game_search_acquirer_ignores_invalid_retry_after_for_429(
-    invalid_retry_after: str,
+def test_game_search_acquirer_falls_back_and_warns_for_unsupported_retry_after(
+    unsupported_retry_after: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     snapshot = _make_http_snapshot(
         status_code=429,
         headers={
             "Content-Type": "application/json",
-            "Retry-After": invalid_retry_after,
+            "Retry-After": unsupported_retry_after,
         },
     )
 
@@ -338,7 +340,29 @@ def test_cheapshark_game_search_acquirer_ignores_invalid_retry_after_for_429(
         user_agent=USER_AGENT,
     )
 
-    result = acquirer.acquire(QUERY)
+    with caplog.at_level(
+        logging.WARNING,
+        logger="market_pipeline.acquisition.cheapshark_game_search_acquirer",
+    ):
+        result = acquirer.acquire(QUERY)
+
+    records = [
+        record
+        for record in caplog.records
+        if (
+            record.name
+            == "market_pipeline.acquisition.cheapshark_game_search_acquirer"
+        )
+    ]
+
+    assert len(records) == 1
+    record, = records
+    assert record.levelname == "WARNING"
+    assert record.getMessage() == (
+        'event="unsupported Retry-After value" '
+        "status_code=429 "
+        f"raw_retry_after={unsupported_retry_after!r}"
+    )
 
     expected_failure = _make_acquisition_failure(
         outcome=AcquisitionFailureOutcome.HTTP_ERROR,

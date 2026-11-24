@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime
 
 from market_pipeline.acquisition.http_transport import HttpGetTransport
@@ -11,6 +12,8 @@ from market_pipeline.acquisition.models import (
 )
 
 GAMES_ENDPOINT = "https://www.cheapshark.com/api/1.0/games"
+
+logger = logging.getLogger(__name__)
 
 
 class CheapSharkApiAcquirer:
@@ -66,10 +69,10 @@ class CheapSharkApiAcquirer:
         requested_url = http_result.requested_url
         final_url = http_result.final_url
         content_type = http_result.headers.get("Content-Type")
-        retry_after_seconds = None
-        raw_retry_after = http_result.headers.get("Retry-After")
 
         if status_code == 429:
+            retry_after_seconds = None
+            raw_retry_after = http_result.headers.get("Retry-After")
             if raw_retry_after is not None:
                 try:
                     parsed_after_seconds = int(raw_retry_after)
@@ -78,6 +81,14 @@ class CheapSharkApiAcquirer:
                 else:
                     if parsed_after_seconds >= 0:
                         retry_after_seconds = parsed_after_seconds
+                if retry_after_seconds is None:
+                    logger.warning(
+                        'event="unsupported Retry-After value" '
+                        "status_code=%s "
+                        "raw_retry_after=%r",
+                        status_code,
+                        raw_retry_after,
+                    )
             return self._build_failure(
                 requested_url=requested_url,
                 started_at=started_at,
