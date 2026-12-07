@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+import logging
 
 import pytest
 
@@ -360,6 +361,7 @@ def test_cheapshark_stores_acquirer_handles_missing_retry_after_for_429() -> Non
 )
 def test_cheapshark_stores_acquirer_ignores_invalid_retry_after_for_429(
     invalid_retry_after: str,
+    caplog: pytest.LogCaptureFixture
 ) -> None:
     user_agent = USER_AGENT
 
@@ -388,6 +390,25 @@ def test_cheapshark_stores_acquirer_ignores_invalid_retry_after_for_429(
         user_agent,
     )
 
-    actual_failure = acquirer.acquire()
+    with caplog.at_level(
+        logging.WARNING,
+        logger="market_pipeline.acquisition.cheapshark_stores_acquirer"
+    ):
+        actual_failure = acquirer.acquire()
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "market_pipeline.acquisition.cheapshark_stores_acquirer"
+    ]
+
+    assert len(records) == 1
+    raw_retry_after, = records
+    assert raw_retry_after.levelname == "WARNING"
+    assert raw_retry_after.getMessage() == (
+        'event="unsupported Retry-After value" '
+        "status_code=429 "
+        f"raw_retry_after={invalid_retry_after!r}"
+    )
 
     assert actual_failure == expected_failure

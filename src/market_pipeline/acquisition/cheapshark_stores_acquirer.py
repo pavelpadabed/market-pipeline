@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+import logging
 
 from market_pipeline.acquisition.http_transport import HttpGetTransport
 from market_pipeline.acquisition.models import (
@@ -11,6 +12,8 @@ from market_pipeline.acquisition.models import (
 )
 
 STORES_ENDPOINT = "https://www.cheapshark.com/api/1.0/stores"
+
+logger = logging.getLogger(__name__)
 
 
 class CheapSharkStoresAcquirer:
@@ -78,6 +81,14 @@ class CheapSharkStoresAcquirer:
                 else:
                     if parsed_retry_after_seconds >= 0:
                         retry_after_seconds = parsed_retry_after_seconds
+                if retry_after_seconds is None:
+                    logger.warning(
+                        'event="unsupported Retry-After value" '
+                        "status_code=%s "
+                        "raw_retry_after=%r",
+                        status_code,
+                        raw_retry_after,
+                    )
             return self._build_failure(
                 requested_url=requested_url,
                 started_at=started_at,
