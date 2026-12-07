@@ -12,6 +12,7 @@ def _make_early_failure_result(
     retry_after_seconds: int | None = None,
 ) -> RunPipelineResult:
     return RunPipelineResult(
+        run_id=42,
         outcome=outcome,
         retry_after_seconds=retry_after_seconds,
         source_record_count=None,
@@ -22,6 +23,7 @@ def _make_early_failure_result(
 
 def test_format_run_pipeline_result_returns_offers_saved_message() -> None:
     result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.OFFERS_SAVED,
         retry_after_seconds=None,
         source_record_count=2,
@@ -43,6 +45,7 @@ def test_format_run_pipeline_result_returns_offers_saved_message() -> None:
 
 def test_format_run_pipeline_result_returns_no_offers_message() -> None:
     result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.NO_OFFERS,
         retry_after_seconds=None,
         source_record_count=0,
@@ -59,6 +62,7 @@ def test_format_run_pipeline_result_returns_no_offers_message() -> None:
 
 def test_format_run_pipeline_result_returns_partially_saved_message() -> None:
     result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.OFFERS_PARTIALLY_SAVED,
         retry_after_seconds=None,
         source_record_count=2,
@@ -81,6 +85,7 @@ def test_format_run_pipeline_result_returns_partially_saved_message() -> None:
 
 def test_format_run_pipeline_result_returns_all_offers_rejected_message() -> None:
     result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.ALL_OFFERS_REJECTED,
         retry_after_seconds=None,
         source_record_count=2,

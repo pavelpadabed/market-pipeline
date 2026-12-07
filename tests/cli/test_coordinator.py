@@ -101,6 +101,7 @@ def _make_run_pipeline_failure_result(
     retry_after_seconds: int | None = None,
 ) -> RunPipelineResult:
     return RunPipelineResult(
+        run_id=42,
         outcome=outcome,
         retry_after_seconds=retry_after_seconds,
         source_record_count=None,
@@ -316,6 +317,7 @@ def test_run_executes_pipeline_for_selected_game(
     monkeypatch.setattr("builtins.input", fake_selection_input)
 
     run_pipeline_result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.OFFERS_SAVED,
         retry_after_seconds=None,
         source_record_count=1,
@@ -341,6 +343,7 @@ def test_run_executes_pipeline_for_selected_game(
     "run_pipeline_result",
     [
         RunPipelineResult(
+            run_id=42,
             outcome=RunPipelineOutcome.OFFERS_SAVED,
             retry_after_seconds=None,
             source_record_count=1,
@@ -348,6 +351,7 @@ def test_run_executes_pipeline_for_selected_game(
             rejected_record_count=0,
         ),
         RunPipelineResult(
+            run_id=42,
             outcome=RunPipelineOutcome.OFFERS_PARTIALLY_SAVED,
             retry_after_seconds=None,
             source_record_count=2,
@@ -397,6 +401,7 @@ def test_run_generates_latest_offers_report_when_pipeline_saves_offers(
             retry_after_seconds=30,
         ),
         RunPipelineResult(
+            run_id=42,
             outcome=RunPipelineOutcome.NO_OFFERS,
             retry_after_seconds=None,
             source_record_count=0,
@@ -404,6 +409,7 @@ def test_run_generates_latest_offers_report_when_pipeline_saves_offers(
             rejected_record_count=0,
         ),
         RunPipelineResult(
+            run_id=42,
             outcome=RunPipelineOutcome.ALL_OFFERS_REJECTED,
             retry_after_seconds=None,
             source_record_count=1,
@@ -440,6 +446,7 @@ def test_run_displays_pipeline_result_message(
     monkeypatch.setattr("builtins.input", fake_selection_input)
 
     run_pipeline_result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.NO_OFFERS,
         retry_after_seconds=None,
         source_record_count=0,
@@ -473,6 +480,7 @@ def test_run_displays_latest_offers_report_result_message(
     monkeypatch.setattr("builtins.input", fake_selection_input)
 
     run_pipeline_result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.OFFERS_SAVED,
         retry_after_seconds=None,
         source_record_count=1,
@@ -516,6 +524,7 @@ def test_run_passes_user_provided_output_directory_to_report_generator(
     monkeypatch.setattr("builtins.input", fake_selection_input)
 
     run_pipeline_result = RunPipelineResult(
+        run_id=42,
         outcome=RunPipelineOutcome.OFFERS_SAVED,
         retry_after_seconds=None,
         source_record_count=1,

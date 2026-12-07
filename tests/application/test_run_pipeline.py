@@ -3,6 +3,8 @@ from decimal import Decimal
 from typing import Never
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from market_pipeline.acquisition.models import (
     AcquisitionFailure,
     AcquisitionFailureOutcome,
@@ -21,6 +23,7 @@ from market_pipeline.validation.cheapshark_validator import CheapSharkValidator
 from market_pipeline.validation.models import CheapSharkValidationSuccess
 
 GAME_ID = 612
+RUN_ID = 42
 WARSAW = ZoneInfo("Europe/Warsaw")
 STARTED_AT = datetime(2026, 10, 19, 10, 55, tzinfo=WARSAW)
 FINISHED_AT = datetime(2026, 10, 19, 10, 56, tzinfo=WARSAW)
@@ -82,11 +85,13 @@ class FakeAcquirer:
 
 
 class FakeWriter:
-    def __init__(self) -> None:
+    def __init__(self, run_id: int) -> None:
         self.pipeline_runs: list[CompletedPipelineRunInput] = []
+        self.run_id = run_id
 
-    def persist(self, pipeline_run: CompletedPipelineRunInput) -> None:
+    def persist(self, pipeline_run: CompletedPipelineRunInput) -> int:
         self.pipeline_runs.append(pipeline_run)
+        return self.run_id
 
 
 class UnexpectedCallExtractor:
@@ -114,7 +119,7 @@ def test_run_pipeline_returns_offers_saved_result_when_observations_are_saved() 
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -129,6 +134,7 @@ def test_run_pipeline_returns_offers_saved_result_when_observations_are_saved() 
     assert fake_acquirer.called_game_id == GAME_ID
     assert len(fake_writer.pipeline_runs) == 1
 
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.OFFERS_SAVED
     assert result.retry_after_seconds is None
     assert result.source_record_count == 1
@@ -158,7 +164,7 @@ def test_run_pipeline_persists_failed_run_on_acquisition_failure() -> None:
     fake_extractor = UnexpectedCallExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -173,6 +179,7 @@ def test_run_pipeline_persists_failed_run_on_acquisition_failure() -> None:
     assert fake_acquirer.called_game_id == GAME_ID
     assert len(fake_writer.pipeline_runs) == 1
 
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.CONNECTION_ERROR
     assert result.retry_after_seconds is None
     assert result.source_record_count is None
@@ -205,11 +212,12 @@ def test_run_pipeline_returns_rate_limited_result_on_http_429() -> None:
         UnexpectedCallExtractor(),
         CheapSharkValidator(),
         CheapSharkNormalizer(),
-        FakeWriter(),
+        FakeWriter(RUN_ID),
     )
 
     result = pipeline.execute(GAME_ID)
 
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.RATE_LIMITED
     assert result.retry_after_seconds == 60
     assert result.source_record_count is None
@@ -217,23 +225,49 @@ def test_run_pipeline_returns_rate_limited_result_on_http_429() -> None:
     assert result.rejected_record_count is None
 
 
-def test_run_pipeline_returns_processing_failed_for_other_acquisition_failures() -> None:
+@pytest.mark.parametrize(
+    ("outcome", "status_code", "content_type", "diagnostic_message"),
+    [
+        (AcquisitionFailureOutcome.TIMEOUT, None, None, "HTTP request timed out"),
+        (AcquisitionFailureOutcome.REQUEST_ERROR, None, None, "HTTP request failed"),
+        (
+            AcquisitionFailureOutcome.UNEXPECTED_CONTENT,
+            200,
+            "text/html",
+            "Unsupported Content-Type: text/html",
+        ),
+        (
+            AcquisitionFailureOutcome.HTTP_ERROR,
+            503,
+            None,
+            "HTTP request returned status 503",
+        ),
+    ],
+    ids=["timeout", "request_error", "unexpected_content", "http_503"],
+)
+def test_run_pipeline_returns_processing_failed_for_other_acquisition_failures(
+    outcome: AcquisitionFailureOutcome,
+    status_code: int | None,
+    content_type: str | None,
+    diagnostic_message: str,
+) -> None:
     acquisition_result = _make_acquisition_failure(
-        outcome=AcquisitionFailureOutcome.UNEXPECTED_CONTENT,
-        status_code=200,
-        content_type="text/html",
-        diagnostic_message="Unsupported Content-Type: text/html",
+        outcome=outcome,
+        status_code=status_code,
+        content_type=content_type,
+        diagnostic_message=diagnostic_message,
     )
     pipeline = RunPipeline(
         FakeAcquirer(acquisition_result),
         UnexpectedCallExtractor(),
         CheapSharkValidator(),
         CheapSharkNormalizer(),
-        FakeWriter(),
+        FakeWriter(RUN_ID),
     )
 
     result = pipeline.execute(GAME_ID)
 
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.PROCESSING_FAILED
     assert result.retry_after_seconds is None
     assert result.source_record_count is None
@@ -260,7 +294,7 @@ def test_run_pipeline_persists_failed_run_on_extraction_failure() -> None:
     extractor = CheapSharkExtractor()
     fake_validator = UnexpectedCallValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -274,6 +308,7 @@ def test_run_pipeline_persists_failed_run_on_extraction_failure() -> None:
 
     assert fake_acquirer.called_game_id == GAME_ID
     assert len(fake_writer.pipeline_runs) == 1
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.PROCESSING_FAILED
     assert result.retry_after_seconds is None
     assert result.source_record_count is None
@@ -314,7 +349,7 @@ def test_run_pipeline_persists_failed_run_on_validation_failure() -> None:
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     fake_normalizer = UnexpectedCallNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -328,6 +363,7 @@ def test_run_pipeline_persists_failed_run_on_validation_failure() -> None:
 
     assert fake_acquirer.called_game_id == GAME_ID
     assert len(fake_writer.pipeline_runs) == 1
+    assert result.run_id == RUN_ID
     assert result.outcome is RunPipelineOutcome.PROCESSING_FAILED
     assert result.retry_after_seconds is None
     assert result.source_record_count is None
@@ -364,7 +400,7 @@ def test_run_pipeline_persists_partial_failure_on_deal_extraction_failure() -> N
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -416,7 +452,7 @@ def test_run_pipeline_persists_failed_run_when_all_deals_fail_extraction() -> No
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -469,7 +505,7 @@ def test_run_pipeline_persist_partial_failure_on_deal_validation_failure() -> No
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,
@@ -523,7 +559,7 @@ def test_run_pipeline_persists_success_on_empty_deals() -> None:
     extractor = CheapSharkExtractor()
     validator = CheapSharkValidator()
     normalizer = CheapSharkNormalizer()
-    fake_writer = FakeWriter()
+    fake_writer = FakeWriter(RUN_ID)
 
     pipeline = RunPipeline(
         fake_acquirer,

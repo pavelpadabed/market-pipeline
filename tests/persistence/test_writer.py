@@ -76,13 +76,14 @@ def test_sqlalchemy_pipeline_run_writer_persists_failed_run_without_product(
     )
 
     writer = SqlAlchemyPipelineRunWriter(database_session)
-    writer.persist(completed_failed_run)
+    actual_run_id = writer.persist(completed_failed_run)
 
     statement = select(PipelineRun)
     result = database_session.execute(statement)
     returned_pipeline_run = result.scalars().one()
 
     assert type(returned_pipeline_run.id) is int
+    assert actual_run_id == returned_pipeline_run.id
     assert (
         returned_pipeline_run.requested_source
         == completed_failed_run.requested_source
@@ -296,14 +297,19 @@ def test_sqlalchemy_pipeline_run_writer_commits_completed_run(
     )
 
     writer = SqlAlchemyPipelineRunWriter(database_committable_session)
-    writer.persist(completed_run)
+    expected_run_id = writer.persist(completed_run)
 
     with Session(database_engine) as test_session:
         returned_source_product = test_session.scalars(
             select(SourceProduct)
         ).one()
+        returned_pipeline_run = test_session.scalars(
+            select(PipelineRun)
+        ).one()
+
 
     assert returned_source_product.title == "Batman"
+    assert returned_pipeline_run.id == expected_run_id
 
 
 @pytest.mark.integration

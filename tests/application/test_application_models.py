@@ -12,6 +12,7 @@ from market_pipeline.application.models import (
 
 def _make_run_pipeline_result(**overrides: object) -> RunPipelineResult:
     data = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.OFFERS_SAVED,
         "retry_after_seconds": None,
         "source_record_count": 10,
@@ -61,6 +62,7 @@ def test_game_search_failure_accepts_retry_after_seconds_when_rate_limited(
 
 def test_run_pipeline_result_preserves_counts_for_offers_saved() -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.OFFERS_SAVED,
         "retry_after_seconds": None,
         "source_record_count": 10,
@@ -70,6 +72,7 @@ def test_run_pipeline_result_preserves_counts_for_offers_saved() -> None:
 
     result = RunPipelineResult(**expected_result)
 
+    assert result.run_id == 1
     assert result.outcome is RunPipelineOutcome.OFFERS_SAVED
     assert result.retry_after_seconds is None
     assert result.source_record_count == 10
@@ -79,6 +82,7 @@ def test_run_pipeline_result_preserves_counts_for_offers_saved() -> None:
 
 def test_run_pipeline_result_accepts_no_offers_with_zero_counts() -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.NO_OFFERS,
         "retry_after_seconds": None,
         "source_record_count": 0,
@@ -97,6 +101,7 @@ def test_run_pipeline_result_accepts_no_offers_with_zero_counts() -> None:
 
 def test_run_pipeline_result_accepts_partially_saved_offers() -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.OFFERS_PARTIALLY_SAVED,
         "retry_after_seconds": None,
         "source_record_count": 2,
@@ -115,6 +120,7 @@ def test_run_pipeline_result_accepts_partially_saved_offers() -> None:
 
 def test_run_pipeline_result_accepts_all_offers_rejected() -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.ALL_OFFERS_REJECTED,
         "retry_after_seconds": None,
         "source_record_count": 2,
@@ -139,6 +145,7 @@ def test_run_pipeline_result_accepts_early_failure_without_counts(
     outcome: RunPipelineOutcome,
 ) -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": outcome,
         "retry_after_seconds": None,
         "source_record_count": None,
@@ -160,6 +167,7 @@ def test_run_pipeline_result_accepts_rate_limit_with_optional_retry_delay(
     retry_after_seconds: int | None,
 ) -> None:
     expected_result = {
+        "run_id": 1,
         "outcome": RunPipelineOutcome.RATE_LIMITED,
         "retry_after_seconds": retry_after_seconds,
         "source_record_count": None,
@@ -336,6 +344,7 @@ def test_run_pipeline_result_requires_counts_for_completed_outcomes(
 ) -> None:
     record_count, saved_count, rejected_count = counts
     data = {
+        "run_id": 1,
         "outcome": outcome,
         "retry_after_seconds": None,
         "source_record_count": record_count,
@@ -373,6 +382,7 @@ def test_run_pipeline_result_requires_none_for_uncompleted_outcomes(
     field_name: str,
 ) -> None:
     data = {
+        "run_id": 1,
         "outcome": outcome,
         "retry_after_seconds": None,
         "source_record_count": None,
@@ -446,6 +456,22 @@ def test_run_pipeline_result_requires_only_rejected_records_when_all_offers_reje
             saved_observation_count=saved_count,
             rejected_record_count=rejected_count,
         )
+
+
+@pytest.mark.parametrize("invalid_run_id", [1.5, True, False, "1", None])
+def test_run_pipeline_result_rejects_invalid_run_id_type(
+    invalid_run_id: object,
+) -> None:
+    with pytest.raises(TypeError, match="run_id must have type int"):
+        _make_run_pipeline_result(run_id=invalid_run_id)
+
+
+@pytest.mark.parametrize("invalid_run_id", [0, -1])
+def test_run_pipeline_result_rejects_nonpositive_run_id(
+    invalid_run_id: int,
+) -> None:
+    with pytest.raises(ValueError, match="run_id must be positive"):
+        _make_run_pipeline_result(run_id=invalid_run_id)
 
 
 def test_run_pipeline_result_rejects_retry_delay_when_not_rate_limited() -> None:

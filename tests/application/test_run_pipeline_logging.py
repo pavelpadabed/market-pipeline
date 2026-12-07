@@ -18,6 +18,7 @@ from market_pipeline.persistence.inputs import CompletedPipelineRunInput
 from market_pipeline.validation.cheapshark_validator import CheapSharkValidator
 
 GAME_ID = 612
+RUN_ID = 42
 WARSAW = ZoneInfo("Europe/Warsaw")
 STARTED_AT = datetime(2026, 10, 19, 10, 55, tzinfo=WARSAW)
 FINISHED_AT = datetime(2026, 10, 19, 10, 56, tzinfo=WARSAW)
@@ -49,8 +50,9 @@ class FakeWriter:
     def __init__(self) -> None:
         self.pipeline_runs: list[CompletedPipelineRunInput] = []
 
-    def persist(self, pipeline_run: CompletedPipelineRunInput) -> None:
+    def persist(self, pipeline_run: CompletedPipelineRunInput) -> int:
         self.pipeline_runs.append(pipeline_run)
+        return RUN_ID
 
 
 def test_run_pipeline_logs_events_on_success(

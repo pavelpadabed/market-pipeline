@@ -119,10 +119,12 @@ class RunPipeline:
     def _build_early_failure_result(
         self,
         *,
+        run_id: int,
         outcome: RunPipelineOutcome,
         retry_after_seconds: int | None,
     ) -> RunPipelineResult:
         return RunPipelineResult(
+            run_id=run_id,
             outcome=outcome,
             retry_after_seconds=retry_after_seconds,
             source_record_count=None,
@@ -170,18 +172,20 @@ class RunPipeline:
                 acquisition.retry_after_seconds,
             )
 
-            self.writer.persist(completed_run)
+            run_id = self.writer.persist(completed_run)
 
             self._log_completed_run(completed_run)
 
             match acquisition.outcome:
                 case AcquisitionFailureOutcome.NETWORK_ERROR:
                     return self._build_early_failure_result(
+                        run_id=run_id,
                         outcome=RunPipelineOutcome.CONNECTION_ERROR,
                         retry_after_seconds=None,
                     )
                 case AcquisitionFailureOutcome.HTTP_ERROR if acquisition.status_code == 429:
                     return self._build_early_failure_result(
+                        run_id=run_id,
                         outcome=RunPipelineOutcome.RATE_LIMITED,
                         retry_after_seconds=acquisition.retry_after_seconds,
                     )
@@ -192,6 +196,7 @@ class RunPipeline:
                     | AcquisitionFailureOutcome.HTTP_ERROR
                 ):
                     return self._build_early_failure_result(
+                        run_id=run_id,
                         outcome=RunPipelineOutcome.PROCESSING_FAILED,
                         retry_after_seconds=None,
                     )
@@ -219,11 +224,12 @@ class RunPipeline:
                 extraction.outcome,
                 extraction.diagnostic_message,
             )
-            self.writer.persist(completed_run)
+            run_id = self.writer.persist(completed_run)
 
             self._log_completed_run(completed_run)
 
             return self._build_early_failure_result(
+                run_id=run_id,
                 outcome=RunPipelineOutcome.PROCESSING_FAILED,
                 retry_after_seconds=None,
             )
@@ -249,11 +255,12 @@ class RunPipeline:
                 validation.diagnostic_message,
             )
 
-            self.writer.persist(completed_run)
+            run_id = self.writer.persist(completed_run)
 
             self._log_completed_run(completed_run)
 
             return self._build_early_failure_result(
+                run_id=run_id,
                 outcome=RunPipelineOutcome.PROCESSING_FAILED,
                 retry_after_seconds=None,
             )
@@ -317,13 +324,14 @@ class RunPipeline:
             failures=tuple(failures),
         )
 
-        self.writer.persist(completed_run)
+        run_id = self.writer.persist(completed_run)
 
         self._log_completed_run(completed_run)
         observation_count = len(completed_run.observations)
         rejected_count = len(completed_run.failures)
 
         return RunPipelineResult(
+            run_id=run_id,
             outcome=result_outcome,
             retry_after_seconds=None,
             source_record_count=observation_count + rejected_count,

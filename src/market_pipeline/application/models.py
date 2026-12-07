@@ -59,6 +59,7 @@ type GameSearchResult = (
 
 @dataclass(frozen=True)
 class RunPipelineResult:
+    run_id: int
     outcome: RunPipelineOutcome
     retry_after_seconds: int | None
     source_record_count: int | None
@@ -66,6 +67,10 @@ class RunPipelineResult:
     rejected_record_count: int | None
 
     def __post_init__(self) -> None:
+        if type(self.run_id) is not int:
+            raise TypeError("run_id must have type int")
+        if self.run_id <= 0:
+            raise ValueError("run_id must be positive")
         if not isinstance(self.outcome, RunPipelineOutcome):
             raise TypeError("outcome must be an instance of RunPipelineOutcome")
         if (

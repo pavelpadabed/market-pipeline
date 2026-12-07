@@ -23,7 +23,7 @@ class SqlAlchemyPipelineRunWriter:
     def persist(
         self,
         completed_run: CompletedPipelineRunInput,
-    ) -> None:
+    ) -> int:
         try:
             pipeline_run = PipelineRun(
                 requested_source=completed_run.requested_source,
@@ -37,7 +37,7 @@ class SqlAlchemyPipelineRunWriter:
 
             self._session.add(pipeline_run)
             self._session.flush()
-
+            run_id = pipeline_run.id
             for failure in completed_run.failures:
                 processing_failure = ProcessingFailure(
                     run_id=pipeline_run.id,
@@ -101,6 +101,7 @@ class SqlAlchemyPipelineRunWriter:
                     self._session.add(offer_observation)
 
             self._session.commit()
+            return run_id
         except SQLAlchemyError as err:
             self._session.rollback()
             raise PipelineRunPersistenceError(
