@@ -14,13 +14,17 @@ def _parse_non_blank_query(raw_query: str) -> str:
 def parse_cli_arguments(args: list[str]) -> CliArguments:
     parser = argparse.ArgumentParser()
 
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
         "--query",
         type=_parse_non_blank_query,
-        required=True,
         help="Game title to search for",
     )
-
+    group.add_argument(
+        "--run-id",
+        type=int,
+        help="Generate an offers report for a saved run by ID",
+    )
     parser.add_argument(
         "--output-dir",
         type=Path,
@@ -30,7 +34,11 @@ def parse_cli_arguments(args: list[str]) -> CliArguments:
 
     parsed_args = parser.parse_args(args)
 
-    return CliArguments(
-        query=parsed_args.query,
-        output_dir=parsed_args.output_dir,
-    )
+    try:
+        return CliArguments(
+            run_id=parsed_args.run_id,
+            query=parsed_args.query,
+            output_dir=parsed_args.output_dir,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
