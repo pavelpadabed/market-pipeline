@@ -21,7 +21,7 @@ from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
 from market_pipeline.normalization.models import (
     NormalizedCheapSharkStoreCatalog,
 )
-from market_pipeline.persistence.queries import CurrentOffer
+from market_pipeline.persistence.queries import RunOffer
 from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
     CheapSharkLatestOffersPresenter,
 )
@@ -82,8 +82,8 @@ def _make_acquisition_failure() -> AcquisitionFailure:
     return AcquisitionFailure(**data)
 
 
-def _make_current_offer() -> CurrentOffer:
-    return CurrentOffer(
+def _make_current_offer() -> RunOffer:
+    return RunOffer(
         product_title="Batman",
         source_seller_id="1",
         observed_at=FINISHED_AT,
@@ -93,7 +93,7 @@ def _make_current_offer() -> CurrentOffer:
 
 
 class FakeOfferQuery:
-    def __init__(self, result: tuple[CurrentOffer, ...]) -> None:
+    def __init__(self, result: tuple[RunOffer, ...]) -> None:
         self.result = result
         self.called_source: str | None = None
         self.called_external_product_id: int | None = None
@@ -102,7 +102,7 @@ class FakeOfferQuery:
         self,
         source: str,
         external_product_id: int,
-    ) -> tuple[CurrentOffer, ...]:
+    ) -> tuple[RunOffer, ...]:
         self.called_source = source
         self.called_external_product_id = external_product_id
         return self.result
@@ -145,7 +145,7 @@ class UnexpectedCallNormalizer:
 class UnexpectedCallPresenter:
     def present(
         self,
-        current_offers: tuple[CurrentOffer, ...],
+        current_offers: tuple[RunOffer, ...],
         catalog: NormalizedCheapSharkStoreCatalog,
     ) -> Never:
         raise AssertionError("presenter must not be called")

@@ -10,8 +10,8 @@ from market_pipeline.persistence.inputs import (
     ProductInput,
 )
 from market_pipeline.persistence.queries import (
-    CurrentOffer,
     OfferHistoryEntry,
+    RunOffer,
     SqlAlchemyOfferQuery,
 )
 from market_pipeline.persistence.types import PipelineRunOutcome
@@ -83,14 +83,14 @@ def test_sqlalchemy_offer_query_returns_offers_for_requested_product(
     )
     actual = set(returned_offers)
     expected = {
-        CurrentOffer(
+        RunOffer(
             product_title="Batman",
             source_seller_id="23",
             observed_at=observed_at,
             price=Decimal("10.23"),
             currency="USD",
         ),
-        CurrentOffer(
+        RunOffer(
             product_title="Batman",
             source_seller_id="64",
             observed_at=observed_at,
@@ -159,7 +159,7 @@ def test_sqlalchemy_offer_query_returns_only_offers_from_latest_pipeline_run(
     actual = set(returned_offers)
 
     expected = {
-        CurrentOffer(
+        RunOffer(
             product_title="Batman",
             source_seller_id="23",
             observed_at=latest_observed_at,
@@ -207,14 +207,14 @@ def test_sqlalchemy_offer_query_orders_current_offers_by_price_ascending(
     )
 
     expected_offers = (
-        CurrentOffer(
+        RunOffer(
             product_title="Batman",
             source_seller_id="45",
             observed_at=observed_at,
             price=Decimal("7.99"),
             currency="USD",
         ),
-        CurrentOffer(
+        RunOffer(
             product_title="Batman",
             source_seller_id="23",
             observed_at=observed_at,
@@ -337,3 +337,60 @@ def test_sqlalchemy_offer_query_returns_empty_tuple_when_latest_run_has_no_obser
     )
 
     assert returned_offers == ()
+
+
+@pytest.mark.integration
+def test_sqlalchemy_offer_query_returns_only_offers_for_requested_run(
+    database_session: Session,
+) -> None:
+    earlier_started_at = datetime(2026, 9, 13, 10, 50, tzinfo=UTC)
+    earlier_finished_at = datetime(2026, 9, 13, 10, 51, tzinfo=UTC)
+    latest_started_at = datetime(2026, 12, 8, 8, 13, tzinfo=UTC)
+    latest_finished_at = datetime(2026, 12, 8, 8, 14, tzinfo=UTC)
+
+    earlier_observation = OfferObservationInput(
+        source_seller_id="13",
+        observed_at=earlier_finished_at,
+        price=Decimal("13.13"),
+        currency="USD",
+    )
+
+    earlier_run = _make_completed_run(
+        started_at=earlier_started_at,
+        finished_at=earlier_finished_at,
+        observations=(earlier_observation,),
+    )
+
+    writer = SqlAlchemyPipelineRunWriter(database_session)
+    requested_run_id = writer.persist(earlier_run)
+
+    latest_observation = OfferObservationInput(
+        source_seller_id="64",
+        observed_at=latest_finished_at,
+        price=Decimal("7.23"),
+        currency="USD",
+    )
+
+    latest_run = _make_completed_run(
+        started_at=latest_started_at,
+        finished_at=latest_finished_at,
+        observations=(latest_observation,),
+    )
+
+    writer.persist(latest_run)
+
+    query = SqlAlchemyOfferQuery(database_session)
+
+    actual_offers = query.get_offers_for_run(requested_run_id)
+
+    expected_offers = (
+        RunOffer(
+            product_title="Batman",
+            source_seller_id="13",
+            observed_at=earlier_finished_at,
+            price=Decimal("13.13"),
+            currency="USD",
+        ),
+    )
+
+    assert actual_offers == expected_offers

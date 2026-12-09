@@ -19,7 +19,7 @@ from market_pipeline.application.latest_offers_report import (
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
-from market_pipeline.persistence.queries import CurrentOffer
+from market_pipeline.persistence.queries import RunOffer
 from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
     CheapSharkLatestOffersPresenter,
 )
@@ -63,8 +63,8 @@ def _make_acquisition_success(content: str) -> AcquisitionSuccess:
     return AcquisitionSuccess(**data)
 
 
-def _make_current_offer() -> CurrentOffer:
-    return CurrentOffer(
+def _make_current_offer() -> RunOffer:
+    return RunOffer(
         product_title="Batman",
         source_seller_id="1",
         observed_at=FINISHED_AT,
@@ -74,14 +74,14 @@ def _make_current_offer() -> CurrentOffer:
 
 
 class FakeOfferQuery:
-    def __init__(self, result: tuple[CurrentOffer, ...]) -> None:
+    def __init__(self, result: tuple[RunOffer, ...]) -> None:
         self.result = result
 
     def get_current_offers(
         self,
         source: str,
         external_product_id: int,
-    ) -> tuple[CurrentOffer, ...]:
+    ) -> tuple[RunOffer, ...]:
         return self.result
 
 
@@ -108,7 +108,7 @@ class FakeExporter:
 
 
 def _make_report_generator(
-    current_offers: tuple[CurrentOffer, ...],
+    current_offers: tuple[RunOffer, ...],
     acquisition_result: AcquisitionResult,
 ) -> GenerateCheapSharkLatestOffersReport:
     fake_query = FakeOfferQuery(current_offers)

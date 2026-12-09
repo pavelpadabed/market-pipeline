@@ -13,7 +13,7 @@ from market_pipeline.validation.models import (
 )
 
 from market_pipeline.persistence.queries import (
-    CurrentOffer,
+    RunOffer,
 )
 
 from market_pipeline.normalization.models import (
@@ -73,7 +73,7 @@ def test_present_resolves_known_store_name() -> None:
     observed_at = datetime(
         2026, 8, 17, 17, 1, tzinfo=UTC
     )
-    current_offer = CurrentOffer(
+    current_offer = RunOffer(
         product_title="Batman",
         source_seller_id="1",
         observed_at=observed_at,
@@ -118,7 +118,7 @@ def test_present_uses_fallback_for_unknown_source_seller_id() -> None:
     observed_at = datetime(
         2026, 8, 17, 17, 1, tzinfo=UTC
     )
-    current_offer = CurrentOffer(
+    current_offer = RunOffer(
         product_title="Batman",
         source_seller_id="999",
         observed_at=observed_at,
@@ -152,14 +152,14 @@ def test_present_preserves_current_offer_order() -> None:
     observed_at = datetime(
         2026, 8, 17, 17, 1, tzinfo=UTC
     )
-    first_current_offer = CurrentOffer(
+    first_current_offer = RunOffer(
         product_title="Batman",
         source_seller_id="1",
         observed_at=observed_at,
         price=Decimal("12.99"),
         currency="USD",
     )
-    second_current_offer = CurrentOffer(
+    second_current_offer = RunOffer(
         product_title="The Witcher 3",
         source_seller_id="1",
         observed_at=observed_at,

@@ -1,5 +1,5 @@
 from market_pipeline.persistence.queries import (
-    CurrentOffer,
+    RunOffer,
 )
 
 from market_pipeline.normalization.models import (
@@ -12,7 +12,7 @@ from market_pipeline.presentation.models import LatestOfferReportRow
 class CheapSharkLatestOffersPresenter:
     def present(
         self,
-        current_offers: tuple[CurrentOffer, ...],
+        current_offers: tuple[RunOffer, ...],
         catalog: NormalizedCheapSharkStoreCatalog,
     ) -> tuple[LatestOfferReportRow, ...]:
         store_names_by_id = {}
