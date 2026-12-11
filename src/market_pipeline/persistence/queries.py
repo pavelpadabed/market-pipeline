@@ -32,6 +32,25 @@ class OfferHistoryEntry:
     currency: str
 
 
+@dataclass(frozen=True, slots=True)
+class PipelineRunOffers:
+    requested_external_product_id: int
+    offers: tuple[RunOffer, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.requested_external_product_id) is not int:
+            raise TypeError(
+                "requested_external_product_id must have type int"
+            )
+        if not isinstance(self.offers, tuple):
+            raise TypeError("offers must be an instance of tuple")
+        if not all(
+            isinstance(offer, RunOffer)
+            for offer in self.offers
+        ):
+            raise TypeError("offers must contain only RunOffer instances")
+
+
 class SqlAlchemyOfferQuery:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -88,10 +107,26 @@ class SqlAlchemyOfferQuery:
         )
         return self._fetch_run_offers(run_filter)
 
-    def get_offers_for_run(self, run_id: int) -> tuple[RunOffer, ...]:
+    def get_offers_for_run(self, run_id: int) -> PipelineRunOffers | None:
+        statement = select(
+            PipelineRun.requested_external_product_id
+        ).where(
+            PipelineRun.id == run_id
+        )
+        requested_external_product_id = self._session.scalars(
+            statement
+        ).one_or_none()
+        if requested_external_product_id is None:
+            return None
+
         run_filter = OfferObservation.run_id == run_id
 
-        return self._fetch_run_offers(run_filter)
+        offers = self._fetch_run_offers(run_filter)
+
+        return PipelineRunOffers(
+            requested_external_product_id=requested_external_product_id,
+            offers=offers,
+        )
 
     def get_offer_history(
         self,
