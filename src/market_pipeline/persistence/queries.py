@@ -4,7 +4,6 @@ from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.elements import ColumnElement
 
 from market_pipeline.persistence.models import (
     LogicalOffer,
@@ -57,7 +56,7 @@ class SqlAlchemyOfferQuery:
 
     def _fetch_run_offers(
         self,
-        run_filter: ColumnElement[bool],
+        run_id: int,
     ) -> tuple[RunOffer, ...]:
         statement = select(
             SourceProduct.title,
@@ -72,7 +71,7 @@ class SqlAlchemyOfferQuery:
             OfferObservation,
             OfferObservation.logical_offer_id == LogicalOffer.id,
         ).where(
-            run_filter,
+            OfferObservation.run_id == run_id,
         ).order_by(
             OfferObservation.price,
         )
@@ -89,24 +88,6 @@ class SqlAlchemyOfferQuery:
             for result in result_mappings
         )
 
-    def get_current_offers(
-        self,
-        source: str,
-        external_product_id: int,
-    ) -> tuple[RunOffer, ...]:
-        latest_offers_statement = select(PipelineRun.id).where(
-            PipelineRun.requested_source == source,
-            PipelineRun.requested_external_product_id == external_product_id,
-        ).order_by(
-            PipelineRun.finished_at.desc(),
-            PipelineRun.id.desc(),
-        ).limit(1)
-        run_filter = (
-            OfferObservation.run_id
-            == latest_offers_statement.scalar_subquery()
-        )
-        return self._fetch_run_offers(run_filter)
-
     def get_offers_for_run(self, run_id: int) -> PipelineRunOffers | None:
         statement = select(
             PipelineRun.requested_external_product_id
@@ -119,9 +100,7 @@ class SqlAlchemyOfferQuery:
         if requested_external_product_id is None:
             return None
 
-        run_filter = OfferObservation.run_id == run_id
-
-        offers = self._fetch_run_offers(run_filter)
+        offers = self._fetch_run_offers(run_id)
 
         return PipelineRunOffers(
             requested_external_product_id=requested_external_product_id,
