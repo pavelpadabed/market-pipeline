@@ -6,18 +6,18 @@ from market_pipeline.acquisition.cheapshark_stores_acquirer import (
 )
 from market_pipeline.acquisition.models import AcquisitionFailure
 from market_pipeline.application.models import (
-    LatestOffersReportOutcome,
-    LatestOffersReportResult,
+    OffersReportOutcome,
+    OffersReportResult,
 )
-from market_pipeline.export.excel_latest_offers_exporter import (
-    ExcelLatestOffersExporter,
+from market_pipeline.export.excel_offers_exporter import (
+    ExcelOffersExporter,
 )
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
 from market_pipeline.persistence.queries import SqlAlchemyOfferQuery
-from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
-    CheapSharkLatestOffersPresenter,
+from market_pipeline.presentation.cheapshark_offers_presenter import (
+    CheapSharkOffersPresenter,
 )
 from market_pipeline.validation.cheapshark_store_catalog_validator import (
     CheapSharkStoreCatalogValidator,
@@ -27,17 +27,15 @@ from market_pipeline.validation.models import CheapSharkStoreCatalogFailure
 logger = logging.getLogger(__name__)
 
 
-class GenerateCheapSharkLatestOffersReport:
-    _SOURCE = "cheapshark"
-
+class GenerateCheapSharkOffersReport:
     def __init__(
         self,
         query: SqlAlchemyOfferQuery,
         acquirer: CheapSharkStoresAcquirer,
         validator: CheapSharkStoreCatalogValidator,
         normalizer: CheapSharkStoreCatalogNormalizer,
-        presenter: CheapSharkLatestOffersPresenter,
-        exporter: ExcelLatestOffersExporter,
+        presenter: CheapSharkOffersPresenter,
+        exporter: ExcelOffersExporter,
     ) -> None:
         self.query = query
         self.acquirer = acquirer
@@ -48,29 +46,42 @@ class GenerateCheapSharkLatestOffersReport:
 
     def execute(
         self,
-        external_product_id: int,
-        path: Path,
-    ) -> LatestOffersReportResult:
+        run_id: int,
+        output_dir: Path,
+    ) -> OffersReportResult:
         logger.info(
-            'event="latest offers report generation started" '
-            "external_product_id=%s",
-            external_product_id,
+            'event="offers report generation started" '
+            "run_id=%s",
+            run_id,
         )
-        current_offers = self.query.get_current_offers(
-            self._SOURCE,
-            external_product_id,
+        run_offers = self.query.get_offers_for_run(
+            run_id,
         )
-
-        if not current_offers:
-            outcome = LatestOffersReportOutcome.NO_CURRENT_OFFERS
+        if run_offers is None:
+            outcome = OffersReportOutcome.RUN_NOT_FOUND
             logger.info(
-                'event="latest offers report not generated" '
-                "external_product_id=%s "
+                'event="offers report not generated" '
+                "run_id=%s "
                 "outcome=%s",
-                external_product_id,
+                run_id,
                 outcome,
             )
-            return LatestOffersReportResult(
+            return OffersReportResult(
+                outcome=outcome,
+                exported_offer_count=None,
+            )
+        offers = run_offers.offers
+
+        if not offers:
+            outcome = OffersReportOutcome.NO_OFFERS
+            logger.info(
+                'event="offers report not generated" '
+                "run_id=%s "
+                "outcome=%s",
+                run_id,
+                outcome,
+            )
+            return OffersReportResult(
                 outcome=outcome,
                 exported_offer_count=None,
             )
@@ -78,34 +89,34 @@ class GenerateCheapSharkLatestOffersReport:
         acquisition = self.acquirer.acquire()
         if isinstance(acquisition, AcquisitionFailure):
             logger.error(
-                'event="latest offers report store catalog acquisition failed" '
-                "external_product_id=%s "
+                'event="offers report store catalog acquisition failed" '
+                "run_id=%s "
                 "acquisition_outcome=%s "
                 "diagnostic_message=%r "
                 "status_code=%s "
                 "retry_after_seconds=%s",
-                external_product_id,
+                run_id,
                 acquisition.outcome,
                 acquisition.diagnostic_message,
                 acquisition.status_code,
                 acquisition.retry_after_seconds,
             )
-            return LatestOffersReportResult(
-                outcome=LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
+            return OffersReportResult(
+                outcome=OffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
                 exported_offer_count=None,
             )
 
         validation = self.validator.validate(acquisition)
         if isinstance(validation, CheapSharkStoreCatalogFailure):
             logger.error(
-                'event="latest offers report store catalog validation failed" '
-                "external_product_id=%s "
+                'event="offers report store catalog validation failed" '
+                "run_id=%s "
                 "diagnostic_message=%r",
-                external_product_id,
+                run_id,
                 validation.diagnostic_message,
             )
-            return LatestOffersReportResult(
-                outcome=LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
+            return OffersReportResult(
+                outcome=OffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
                 exported_offer_count=None,
             )
 
@@ -113,31 +124,35 @@ class GenerateCheapSharkLatestOffersReport:
 
         if not normalization.stores:
             logger.error(
-                'event="latest offers report not generated: store catalog is empty" '
-                "external_product_id=%s",
-                external_product_id,
+                'event="offers report not generated: store catalog is empty" '
+                "run_id=%s",
+                run_id,
             )
-            return LatestOffersReportResult(
-                outcome=LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
+            return OffersReportResult(
+                outcome=OffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
                 exported_offer_count=None,
             )
 
         report_rows = self.presenter.present(
-            current_offers,
+            offers,
             normalization,
         )
 
+        path = output_dir / (
+            f"offers_game_{run_offers.requested_external_product_id}_"
+            f"run_{run_id}.xlsx"
+        )
         self.exporter.export(report_rows, path)
 
         logger.info(
-            'event="latest offers report saved" '
-            "external_product_id=%s "
+            'event="offers report saved" '
+            "run_id=%s "
             "output_file_name=%s",
-            external_product_id,
+            run_id,
             path.name,
         )
 
-        return LatestOffersReportResult(
-            outcome=LatestOffersReportOutcome.REPORT_SAVED,
+        return OffersReportResult(
+            outcome=OffersReportOutcome.REPORT_SAVED,
             exported_offer_count=len(report_rows),
         )

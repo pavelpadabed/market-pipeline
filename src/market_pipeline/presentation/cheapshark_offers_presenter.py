@@ -6,22 +6,22 @@ from market_pipeline.normalization.models import (
     NormalizedCheapSharkStoreCatalog,
 )
 
-from market_pipeline.presentation.models import LatestOfferReportRow
+from market_pipeline.presentation.models import OfferReportRow
 
 
-class CheapSharkLatestOffersPresenter:
+class CheapSharkOffersPresenter:
     def present(
         self,
         current_offers: tuple[RunOffer, ...],
         catalog: NormalizedCheapSharkStoreCatalog,
-    ) -> tuple[LatestOfferReportRow, ...]:
+    ) -> tuple[OfferReportRow, ...]:
         store_names_by_id = {}
         for store in catalog.stores:
             store_names_by_id[store.store_id] = store.store_name
 
-        report_rows: list[LatestOfferReportRow] = []
+        report_rows: list[OfferReportRow] = []
         for offer in current_offers:
-            report_row = LatestOfferReportRow(
+            report_row = OfferReportRow(
                 product_title=offer.product_title,
                 store_name=(
                     store_names_by_id.get(

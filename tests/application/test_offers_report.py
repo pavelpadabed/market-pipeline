@@ -11,27 +11,26 @@ from market_pipeline.acquisition.models import (
     AcquisitionResult,
     AcquisitionSuccess,
 )
-from market_pipeline.application.latest_offers_report import (
-    GenerateCheapSharkLatestOffersReport,
+from market_pipeline.application.offers_report import (
+    GenerateCheapSharkOffersReport,
 )
-from market_pipeline.application.models import LatestOffersReportOutcome
+from market_pipeline.application.models import OffersReportOutcome
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
 from market_pipeline.normalization.models import (
     NormalizedCheapSharkStoreCatalog,
 )
-from market_pipeline.persistence.queries import RunOffer
-from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
-    CheapSharkLatestOffersPresenter,
+from market_pipeline.persistence.queries import PipelineRunOffers, RunOffer
+from market_pipeline.presentation.cheapshark_offers_presenter import (
+    CheapSharkOffersPresenter,
 )
-from market_pipeline.presentation.models import LatestOfferReportRow
+from market_pipeline.presentation.models import OfferReportRow
 from market_pipeline.validation.cheapshark_store_catalog_validator import (
     CheapSharkStoreCatalogValidator,
 )
 from market_pipeline.validation.models import CheapSharkStoreCatalogSuccess
 
-SOURCE = "cheapshark"
 WARSAW = ZoneInfo("Europe/Warsaw")
 STARTED_AT = datetime(
     2026,
@@ -50,6 +49,7 @@ FINISHED_AT = datetime(
     tzinfo=WARSAW,
 )
 EXTERNAL_PRODUCT_ID = 612
+RUN_ID = 13
 
 
 def _make_acquisition_success(content: str) -> AcquisitionSuccess:
@@ -82,7 +82,14 @@ def _make_acquisition_failure() -> AcquisitionFailure:
     return AcquisitionFailure(**data)
 
 
-def _make_current_offer() -> RunOffer:
+def _make_pipeline_run_offers(offers: tuple[RunOffer, ...]) -> PipelineRunOffers:
+    return PipelineRunOffers(
+        requested_external_product_id=EXTERNAL_PRODUCT_ID,
+        offers=offers,
+    )
+
+
+def _make_run_offer() -> RunOffer:
     return RunOffer(
         product_title="Batman",
         source_seller_id="1",
@@ -93,18 +100,15 @@ def _make_current_offer() -> RunOffer:
 
 
 class FakeOfferQuery:
-    def __init__(self, result: tuple[RunOffer, ...]) -> None:
+    def __init__(self, result: PipelineRunOffers | None) -> None:
         self.result = result
-        self.called_source: str | None = None
-        self.called_external_product_id: int | None = None
+        self.called_run_id: int | None = None
 
-    def get_current_offers(
+    def get_offers_for_run(
         self,
-        source: str,
-        external_product_id: int,
-    ) -> tuple[RunOffer, ...]:
-        self.called_source = source
-        self.called_external_product_id = external_product_id
+        run_id: int,
+    ) -> PipelineRunOffers | None:
+        self.called_run_id = run_id
         return self.result
 
 
@@ -118,14 +122,19 @@ class FakeStoresAcquirer:
         return self.result
 
 
+class UnexpectedCallStoresAcquirer:
+    def acquire(self) -> Never:
+        raise AssertionError("stores acquirer must not be called")
+
+
 class FakeExporter:
     def __init__(self) -> None:
-        self.called_report_rows: tuple[LatestOfferReportRow, ...] | None = None
+        self.called_report_rows: tuple[OfferReportRow, ...] | None = None
         self.called_path: Path | None = None
 
     def export(
         self,
-        report_rows: tuple[LatestOfferReportRow, ...],
+        report_rows: tuple[OfferReportRow, ...],
         path: Path,
     ) -> None:
         self.called_report_rows = report_rows
@@ -151,38 +160,16 @@ class UnexpectedCallPresenter:
         raise AssertionError("presenter must not be called")
 
 
-def test_generate_latest_offers_report_returns_report_saved() -> None:
-    report_path = Path("/reports/batman.xlsx")
-    current_offers = (_make_current_offer(),)
-    fake_query = FakeOfferQuery(current_offers)
-
-    content = '[{"storeID": "1", "storeName": "Steam"}]'
-    acquisition_result = _make_acquisition_success(content)
-    fake_acquirer = FakeStoresAcquirer(acquisition_result)
-
-    stores_validator = CheapSharkStoreCatalogValidator()
-    stores_normalizer = CheapSharkStoreCatalogNormalizer()
-
-    presenter = CheapSharkLatestOffersPresenter()
-
-    fake_exporter = FakeExporter()
-
-    report_generator = GenerateCheapSharkLatestOffersReport(
-        fake_query,
-        fake_acquirer,
-        stores_validator,
-        stores_normalizer,
-        presenter,
-        fake_exporter,
+def test_generate_offers_report_returns_report_saved() -> None:
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    fake_query = FakeOfferQuery(run_offers)
+    expected_report_path = output_dir / (
+        f"offers_game_{EXTERNAL_PRODUCT_ID}_"
+        f"run_{RUN_ID}.xlsx"
     )
-
-    result = report_generator.execute(
-        EXTERNAL_PRODUCT_ID,
-        report_path,
-    )
-
     expected_rows = (
-        LatestOfferReportRow(
+        OfferReportRow(
             product_title="Batman",
             store_name="Steam",
             price=Decimal("12.99"),
@@ -191,23 +178,6 @@ def test_generate_latest_offers_report_returns_report_saved() -> None:
         ),
     )
 
-    assert fake_query.called_source == SOURCE
-    assert fake_query.called_external_product_id == EXTERNAL_PRODUCT_ID
-
-    assert fake_acquirer.called is True
-
-    assert fake_exporter.called_report_rows == expected_rows
-    assert fake_exporter.called_path == report_path
-
-    assert result.outcome is LatestOffersReportOutcome.REPORT_SAVED
-    assert result.exported_offer_count == len(expected_rows)
-
-
-def test_generate_latest_offers_report_returns_no_current_offers() -> None:
-    report_path = Path("/reports/batman.xlsx")
-    current_offers = ()
-    fake_query = FakeOfferQuery(current_offers)
-
     content = '[{"storeID": "1", "storeName": "Steam"}]'
     acquisition_result = _make_acquisition_success(content)
     fake_acquirer = FakeStoresAcquirer(acquisition_result)
@@ -215,11 +185,11 @@ def test_generate_latest_offers_report_returns_no_current_offers() -> None:
     stores_validator = CheapSharkStoreCatalogValidator()
     stores_normalizer = CheapSharkStoreCatalogNormalizer()
 
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
 
     fake_exporter = FakeExporter()
 
-    report_generator = GenerateCheapSharkLatestOffersReport(
+    report_generator = GenerateCheapSharkOffersReport(
         fake_query,
         fake_acquirer,
         stores_validator,
@@ -229,69 +199,135 @@ def test_generate_latest_offers_report_returns_no_current_offers() -> None:
     )
 
     result = report_generator.execute(
-        EXTERNAL_PRODUCT_ID,
-        report_path,
+        RUN_ID,
+        output_dir,
     )
 
-    assert fake_query.called_source == SOURCE
-    assert fake_query.called_external_product_id == EXTERNAL_PRODUCT_ID
+    assert fake_query.called_run_id == RUN_ID
 
-    assert fake_acquirer.called is False
+    assert fake_acquirer.called is True
+
+    assert fake_exporter.called_report_rows == expected_rows
+    assert fake_exporter.called_path == expected_report_path
+
+    assert result.outcome is OffersReportOutcome.REPORT_SAVED
+    assert result.exported_offer_count == len(expected_rows)
+
+
+def test_generate_offers_report_returns_run_not_found() -> None:
+    output_dir = Path("/reports")
+    fake_query = FakeOfferQuery(None)
+
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    unexpected_validator = UnexpectedCallValidator()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
+
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        fake_query,
+        unexpected_acquirer,
+        unexpected_validator,
+        unexpected_normalizer,
+        unexpected_presenter,
+        fake_exporter,
+    )
+
+    result = report_generator.execute(
+        RUN_ID,
+        output_dir,
+    )
+
+    assert fake_query.called_run_id == RUN_ID
 
     assert fake_exporter.called_report_rows is None
     assert fake_exporter.called_path is None
 
-    assert result.outcome is LatestOffersReportOutcome.NO_CURRENT_OFFERS
+    assert result.outcome is OffersReportOutcome.RUN_NOT_FOUND
     assert result.exported_offer_count is None
 
 
-def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_acquisition_failure(
+def test_generate_offers_report_returns_no_offers() -> None:
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers(())
+    fake_query = FakeOfferQuery(run_offers)
+
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    unexpected_validator = UnexpectedCallValidator()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
+
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        fake_query,
+        unexpected_acquirer,
+        unexpected_validator,
+        unexpected_normalizer,
+        unexpected_presenter,
+        fake_exporter,
+    )
+
+    result = report_generator.execute(
+        RUN_ID,
+        output_dir,
+    )
+
+    assert fake_query.called_run_id == RUN_ID
+
+    assert fake_exporter.called_report_rows is None
+    assert fake_exporter.called_path is None
+
+    assert result.outcome is OffersReportOutcome.NO_OFFERS
+    assert result.exported_offer_count is None
+
+
+def test_generate_offers_report_returns_store_catalog_unavailable_on_acquisition_failure(
 ) -> None:
-    report_path = Path("/reports/batman.xlsx")
-    current_offers = (_make_current_offer(),)
-    fake_query = FakeOfferQuery(current_offers)
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    fake_query = FakeOfferQuery(run_offers)
 
     acquisition_result = _make_acquisition_failure()
     fake_acquirer = FakeStoresAcquirer(acquisition_result)
 
     unexpected_validator = UnexpectedCallValidator()
-    stores_normalizer = CheapSharkStoreCatalogNormalizer()
-
-    presenter = CheapSharkLatestOffersPresenter()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
 
     fake_exporter = FakeExporter()
 
-    report_generator = GenerateCheapSharkLatestOffersReport(
+    report_generator = GenerateCheapSharkOffersReport(
         fake_query,
         fake_acquirer,
         unexpected_validator,
-        stores_normalizer,
-        presenter,
+        unexpected_normalizer,
+        unexpected_presenter,
         fake_exporter,
     )
 
     result = report_generator.execute(
-        EXTERNAL_PRODUCT_ID,
-        report_path,
+        RUN_ID,
+        output_dir,
     )
 
-    assert fake_query.called_source == SOURCE
-    assert fake_query.called_external_product_id == EXTERNAL_PRODUCT_ID
+    assert fake_query.called_run_id == RUN_ID
 
     assert fake_acquirer.called is True
 
     assert fake_exporter.called_report_rows is None
     assert fake_exporter.called_path is None
 
-    assert result.outcome is LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE
+    assert result.outcome is OffersReportOutcome.STORE_CATALOG_UNAVAILABLE
     assert result.exported_offer_count is None
 
 
-def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_validation_failure(
+def test_generate_offers_report_returns_store_catalog_unavailable_on_validation_failure(
 ) -> None:
-    report_path = Path("/reports/batman.xlsx")
-    current_offers = (_make_current_offer(),)
-    fake_query = FakeOfferQuery(current_offers)
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    fake_query = FakeOfferQuery(run_offers)
 
     content = '[{"storeID": "1", "storeName": "   "}]'
     acquisition_result = _make_acquisition_success(content)
@@ -299,42 +335,40 @@ def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_vali
 
     stores_validator = CheapSharkStoreCatalogValidator()
     unexpected_normalizer = UnexpectedCallNormalizer()
-
-    presenter = CheapSharkLatestOffersPresenter()
+    unexpected_presenter = UnexpectedCallPresenter()
 
     fake_exporter = FakeExporter()
 
-    report_generator = GenerateCheapSharkLatestOffersReport(
+    report_generator = GenerateCheapSharkOffersReport(
         fake_query,
         fake_acquirer,
         stores_validator,
         unexpected_normalizer,
-        presenter,
+        unexpected_presenter,
         fake_exporter,
     )
 
     result = report_generator.execute(
-        EXTERNAL_PRODUCT_ID,
-        report_path,
+        RUN_ID,
+        output_dir,
     )
 
-    assert fake_query.called_source == SOURCE
-    assert fake_query.called_external_product_id == EXTERNAL_PRODUCT_ID
+    assert fake_query.called_run_id == RUN_ID
 
     assert fake_acquirer.called is True
 
     assert fake_exporter.called_report_rows is None
     assert fake_exporter.called_path is None
 
-    assert result.outcome is LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE
+    assert result.outcome is OffersReportOutcome.STORE_CATALOG_UNAVAILABLE
     assert result.exported_offer_count is None
 
 
-def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_empty_catalog(
+def test_generate_offers_report_returns_store_catalog_unavailable_on_empty_catalog(
 ) -> None:
-    report_path = Path("/reports/batman.xlsx")
-    current_offers = (_make_current_offer(),)
-    fake_query = FakeOfferQuery(current_offers)
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    fake_query = FakeOfferQuery(run_offers)
 
     acquisition_result = _make_acquisition_success("[]")
     fake_acquirer = FakeStoresAcquirer(acquisition_result)
@@ -346,7 +380,7 @@ def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_empt
 
     fake_exporter = FakeExporter()
 
-    report_generator = GenerateCheapSharkLatestOffersReport(
+    report_generator = GenerateCheapSharkOffersReport(
         fake_query,
         fake_acquirer,
         stores_validator,
@@ -356,17 +390,16 @@ def test_generate_latest_offers_report_returns_store_catalog_unavailable_on_empt
     )
 
     result = report_generator.execute(
-        EXTERNAL_PRODUCT_ID,
-        report_path,
+        RUN_ID,
+        output_dir,
     )
 
-    assert fake_query.called_source == SOURCE
-    assert fake_query.called_external_product_id == EXTERNAL_PRODUCT_ID
+    assert fake_query.called_run_id == RUN_ID
 
     assert fake_acquirer.called is True
 
     assert fake_exporter.called_report_rows is None
     assert fake_exporter.called_path is None
 
-    assert result.outcome is LatestOffersReportOutcome.STORE_CATALOG_UNAVAILABLE
+    assert result.outcome is OffersReportOutcome.STORE_CATALOG_UNAVAILABLE
     assert result.exported_offer_count is None

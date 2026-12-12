@@ -20,8 +20,8 @@ from market_pipeline.normalization.models import (
     NormalizedCheapSharkStore,
     NormalizedCheapSharkStoreCatalog,
 )
-from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
-    CheapSharkLatestOffersPresenter,
+from market_pipeline.presentation.cheapshark_offers_presenter import (
+    CheapSharkOffersPresenter,
 )
 
 
@@ -103,7 +103,7 @@ def test_present_resolves_known_store_name() -> None:
         stores=(normalized_store,),
     )
 
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
     result = presenter.present((current_offer,), normalization)
 
     report_row, = result
@@ -127,7 +127,7 @@ def test_present_uses_fallback_for_unknown_source_seller_id() -> None:
     )
     catalog = _make_normalized_store_catalog()
 
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
 
     result = presenter.present((current_offer,), catalog)
 
@@ -141,7 +141,7 @@ def test_present_returns_empty_tuple_for_empty_current_offers() -> None:
 
     catalog = _make_normalized_store_catalog()
 
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
 
     result = presenter.present(current_offers, catalog)
 
@@ -167,7 +167,7 @@ def test_present_preserves_current_offer_order() -> None:
         currency="USD",
     )
     catalog = _make_normalized_store_catalog()
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
 
     result = presenter.present(
         (

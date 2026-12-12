@@ -9,14 +9,14 @@ from openpyxl.styles import (
 )
 
 from market_pipeline.presentation.models import (
-    LatestOfferReportRow,
+    OfferReportRow,
 )
 
 
-class ExcelLatestOffersExporter:
+class ExcelOffersExporter:
     def export(
         self,
-        report_rows: tuple[LatestOfferReportRow, ...],
+        report_rows: tuple[OfferReportRow, ...],
         path: Path,
     ) -> None:
         headers = (

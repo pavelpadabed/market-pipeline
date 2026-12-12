@@ -1,5 +1,5 @@
-from market_pipeline.application.latest_offers_report import (
-    GenerateCheapSharkLatestOffersReport,
+from market_pipeline.application.offers_report import (
+    GenerateCheapSharkOffersReport,
 )
 from market_pipeline.application.models import GameSearchFailure, RunPipelineOutcome
 from market_pipeline.application.run_pipeline import RunPipeline
@@ -15,8 +15,8 @@ from market_pipeline.cli.game_search_presenter import (
     format_invalid_game_selection,
     format_no_games_found,
 )
-from market_pipeline.cli.latest_offers_report_presenter import (
-    format_latest_offers_report,
+from market_pipeline.cli.offers_report_presenter import (
+    format_offers_report,
 )
 from market_pipeline.cli.run_pipeline_presenter import format_run_pipeline_result
 
@@ -26,7 +26,7 @@ class CliCoordinator:
         self,
         searcher: SearchGames,
         run_pipeline: RunPipeline,
-        report_generator: GenerateCheapSharkLatestOffersReport,
+        report_generator: GenerateCheapSharkOffersReport,
     ) -> None:
         self.searcher = searcher
         self.run_pipeline = run_pipeline
@@ -35,35 +35,42 @@ class CliCoordinator:
     def run(self, args: list[str]) -> None:
         cli_arguments = parse_cli_arguments(args)
         query = cli_arguments.query
-        game_id = self.select_game(query)
-        if game_id is None:
-            return
-        pipeline_result = self.run_pipeline.execute(game_id)
-        pipeline_message = format_run_pipeline_result(pipeline_result)
-        display_message(pipeline_message)
-        match pipeline_result.outcome:
-            case (
-                RunPipelineOutcome.OFFERS_SAVED
-                | RunPipelineOutcome.OFFERS_PARTIALLY_SAVED
-            ):
-                report_filename = f"latest_offers_{game_id}.xlsx"
-                report_path = cli_arguments.output_dir / report_filename
-                report_result = self.report_generator.execute(game_id, report_path)
-                report_message = format_latest_offers_report(report_result)
-                display_message("")
-                display_message(report_message)
-            case (
-                RunPipelineOutcome.NO_OFFERS
-                | RunPipelineOutcome.ALL_OFFERS_REJECTED
-                | RunPipelineOutcome.PROCESSING_FAILED
-                | RunPipelineOutcome.CONNECTION_ERROR
-                | RunPipelineOutcome.RATE_LIMITED
-            ):
+        if query is not None:
+            game_id = self.select_game(query)
+            if game_id is None:
                 return
-            case _:
-                raise ValueError(
-                    f"unsupported run pipeline outcome: {pipeline_result.outcome}"
-                )
+            pipeline_result = self.run_pipeline.execute(game_id)
+            pipeline_message = format_run_pipeline_result(pipeline_result)
+            display_message(pipeline_message)
+            match pipeline_result.outcome:
+                case (
+                    RunPipelineOutcome.OFFERS_SAVED
+                    | RunPipelineOutcome.OFFERS_PARTIALLY_SAVED
+                ):
+                    run_id = pipeline_result.run_id
+                    output_dir = cli_arguments.output_dir
+                    report_result = self.report_generator.execute(run_id, output_dir)
+                    report_message = format_offers_report(report_result)
+                    display_message("")
+                    display_message(report_message)
+                case (
+                    RunPipelineOutcome.NO_OFFERS
+                    | RunPipelineOutcome.ALL_OFFERS_REJECTED
+                    | RunPipelineOutcome.PROCESSING_FAILED
+                    | RunPipelineOutcome.CONNECTION_ERROR
+                    | RunPipelineOutcome.RATE_LIMITED
+                ):
+                    return
+                case _:
+                    raise ValueError(
+                        f"unsupported run pipeline outcome: {pipeline_result.outcome}"
+                    )
+        else:
+            run_id = cli_arguments.run_id
+            output_dir = cli_arguments.output_dir
+            report_result = self.report_generator.execute(run_id, output_dir)
+            report_message = format_offers_report(report_result)
+            display_message(report_message)
 
     def select_game(self, query: str) -> int | None:
         search_result = self.searcher.search(query)

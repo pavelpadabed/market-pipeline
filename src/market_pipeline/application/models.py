@@ -9,8 +9,9 @@ class GameSearchFailureOutcome(StrEnum):
     RATE_LIMITED = "rate_limited"
 
 
-class LatestOffersReportOutcome(StrEnum):
-    NO_CURRENT_OFFERS = "no_current_offers"
+class OffersReportOutcome(StrEnum):
+    RUN_NOT_FOUND = "run_not_found"
+    NO_OFFERS = "no_offers"
     STORE_CATALOG_UNAVAILABLE = "store_catalog_unavailable"
     REPORT_SAVED = "report_saved"
 
@@ -194,14 +195,14 @@ class RunPipelineResult:
 
 
 @dataclass(frozen=True, slots=True)
-class LatestOffersReportResult:
-    outcome: LatestOffersReportOutcome
+class OffersReportResult:
+    outcome: OffersReportOutcome
     exported_offer_count: int | None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.outcome, LatestOffersReportOutcome):
+        if not isinstance(self.outcome, OffersReportOutcome):
             raise TypeError(
-                "outcome must be an instance of LatestOffersReportOutcome"
+                "outcome must be an instance of OffersReportOutcome"
             )
         if (
             self.exported_offer_count is not None
@@ -214,14 +215,14 @@ class LatestOffersReportResult:
         ):
             raise ValueError("exported_offer_count must be positive when provided")
         if (
-            self.outcome is LatestOffersReportOutcome.REPORT_SAVED
+            self.outcome is OffersReportOutcome.REPORT_SAVED
             and self.exported_offer_count is None
         ):
             raise ValueError(
                 "exported_offer_count is required when outcome is report_saved"
             )
         if (
-            self.outcome is not LatestOffersReportOutcome.REPORT_SAVED
+            self.outcome is not OffersReportOutcome.REPORT_SAVED
             and self.exported_offer_count is not None
         ):
             raise ValueError(

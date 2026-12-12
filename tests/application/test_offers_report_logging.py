@@ -13,17 +13,17 @@ from market_pipeline.acquisition.models import (
     AcquisitionResult,
     AcquisitionSuccess,
 )
-from market_pipeline.application.latest_offers_report import (
-    GenerateCheapSharkLatestOffersReport,
+from market_pipeline.application.offers_report import (
+    GenerateCheapSharkOffersReport,
 )
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
-from market_pipeline.persistence.queries import RunOffer
-from market_pipeline.presentation.cheapshark_latest_offers_presenter import (
-    CheapSharkLatestOffersPresenter,
+from market_pipeline.persistence.queries import PipelineRunOffers, RunOffer
+from market_pipeline.presentation.cheapshark_offers_presenter import (
+    CheapSharkOffersPresenter,
 )
-from market_pipeline.presentation.models import LatestOfferReportRow
+from market_pipeline.presentation.models import OfferReportRow
 from market_pipeline.validation.cheapshark_store_catalog_validator import (
     CheapSharkStoreCatalogValidator,
 )
@@ -46,7 +46,8 @@ FINISHED_AT = datetime(
     tzinfo=WARSAW,
 )
 EXTERNAL_PRODUCT_ID = 612
-REPORT_PATH = Path("/reports/batman.xlsx")
+RUN_ID = 13
+OUTPUT_DIR = Path("/reports")
 
 
 def _make_acquisition_success(content: str) -> AcquisitionSuccess:
@@ -63,7 +64,16 @@ def _make_acquisition_success(content: str) -> AcquisitionSuccess:
     return AcquisitionSuccess(**data)
 
 
-def _make_current_offer() -> RunOffer:
+def _make_pipeline_run_offers(
+    offers: tuple[RunOffer, ...],
+) -> PipelineRunOffers:
+    return PipelineRunOffers(
+        requested_external_product_id=EXTERNAL_PRODUCT_ID,
+        offers=offers,
+    )
+
+
+def _make_run_offer() -> RunOffer:
     return RunOffer(
         product_title="Batman",
         source_seller_id="1",
@@ -74,14 +84,13 @@ def _make_current_offer() -> RunOffer:
 
 
 class FakeOfferQuery:
-    def __init__(self, result: tuple[RunOffer, ...]) -> None:
+    def __init__(self, result: PipelineRunOffers | None) -> None:
         self.result = result
 
-    def get_current_offers(
+    def get_offers_for_run(
         self,
-        source: str,
-        external_product_id: int,
-    ) -> tuple[RunOffer, ...]:
+        run_id: int,
+    ) -> PipelineRunOffers | None:
         return self.result
 
 
@@ -95,12 +104,12 @@ class FakeStoresAcquirer:
 
 class FakeExporter:
     def __init__(self) -> None:
-        self.called_report_rows: tuple[LatestOfferReportRow, ...] | None = None
+        self.called_report_rows: tuple[OfferReportRow, ...] | None = None
         self.called_path: Path | None = None
 
     def export(
         self,
-        report_rows: tuple[LatestOfferReportRow, ...],
+        report_rows: tuple[OfferReportRow, ...],
         path: Path,
     ) -> None:
         self.called_report_rows = report_rows
@@ -108,17 +117,17 @@ class FakeExporter:
 
 
 def _make_report_generator(
-    current_offers: tuple[RunOffer, ...],
+    run_offers: PipelineRunOffers | None,
     acquisition_result: AcquisitionResult,
-) -> GenerateCheapSharkLatestOffersReport:
-    fake_query = FakeOfferQuery(current_offers)
+) -> GenerateCheapSharkOffersReport:
+    fake_query = FakeOfferQuery(run_offers)
     fake_acquirer = FakeStoresAcquirer(acquisition_result)
     stores_validator = CheapSharkStoreCatalogValidator()
     stores_normalizer = CheapSharkStoreCatalogNormalizer()
-    presenter = CheapSharkLatestOffersPresenter()
+    presenter = CheapSharkOffersPresenter()
     fake_exporter = FakeExporter()
 
-    return GenerateCheapSharkLatestOffersReport(
+    return GenerateCheapSharkOffersReport(
         fake_query,
         fake_acquirer,
         stores_validator,
@@ -128,91 +137,132 @@ def _make_report_generator(
     )
 
 
-def test_latest_offers_report_logs_report_saved(
+def test_offers_report_logs_report_saved(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    current_offers = (_make_current_offer(),)
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
     content = '[{"storeID": "1", "storeName": "Steam"}]'
     acquisition_result = _make_acquisition_success(content)
     report_generator = _make_report_generator(
-        current_offers,
+        run_offers,
         acquisition_result,
     )
 
     with caplog.at_level(
         logging.INFO,
-        logger="market_pipeline.application.latest_offers_report",
+        logger="market_pipeline.application.offers_report",
     ):
         report_generator.execute(
-            EXTERNAL_PRODUCT_ID,
-            REPORT_PATH,
+            RUN_ID,
+            OUTPUT_DIR,
         )
 
     records = [
         record
         for record in caplog.records
-        if record.name == "market_pipeline.application.latest_offers_report"
+        if record.name == "market_pipeline.application.offers_report"
     ]
 
     assert len(records) == 2
     started, saved = records
     assert started.levelname == "INFO"
     assert started.getMessage() == (
-        'event="latest offers report generation started" '
-        "external_product_id=612"
+        'event="offers report generation started" '
+        f"run_id={RUN_ID}"
     )
     assert saved.levelname == "INFO"
     assert saved.getMessage() == (
-        'event="latest offers report saved" '
-        "external_product_id=612 "
-        "output_file_name=batman.xlsx"
+        'event="offers report saved" '
+        f"run_id={RUN_ID} "
+        f"output_file_name=offers_game_{EXTERNAL_PRODUCT_ID}_run_{RUN_ID}.xlsx"
     )
 
 
-def test_latest_offers_report_logs_no_current_offers(
+def test_offers_report_logs_no_offers(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    run_offers = _make_pipeline_run_offers(())
     content = '[{"storeID": "1", "storeName": "Steam"}]'
     acquisition_result = _make_acquisition_success(content)
     report_generator = _make_report_generator(
-        (),
+        run_offers,
         acquisition_result,
     )
 
     with caplog.at_level(
         logging.INFO,
-        logger="market_pipeline.application.latest_offers_report",
+        logger="market_pipeline.application.offers_report",
     ):
         report_generator.execute(
-            EXTERNAL_PRODUCT_ID,
-            REPORT_PATH,
+            RUN_ID,
+            OUTPUT_DIR,
         )
 
     records = [
         record
         for record in caplog.records
-        if record.name == "market_pipeline.application.latest_offers_report"
+        if record.name == "market_pipeline.application.offers_report"
     ]
 
     assert len(records) == 2
     started, not_generated = records
     assert started.levelname == "INFO"
     assert started.getMessage() == (
-        'event="latest offers report generation started" '
-        "external_product_id=612"
+        'event="offers report generation started" '
+        f"run_id={RUN_ID}"
     )
     assert not_generated.levelname == "INFO"
     assert not_generated.getMessage() == (
-        'event="latest offers report not generated" '
-        "external_product_id=612 "
-        "outcome=no_current_offers"
+        'event="offers report not generated" '
+        f"run_id={RUN_ID} "
+        "outcome=no_offers"
     )
 
 
-def test_latest_offers_report_logs_acquisition_failure_as_error(
+def test_offers_report_logs_run_not_found(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    current_offers = (_make_current_offer(),)
+    content = '[{"storeID": "1", "storeName": "Steam"}]'
+    acquisition_result = _make_acquisition_success(content)
+    report_generator = _make_report_generator(
+        None,
+        acquisition_result,
+    )
+
+    with caplog.at_level(
+        logging.INFO,
+        logger="market_pipeline.application.offers_report",
+    ):
+        report_generator.execute(
+            RUN_ID,
+            OUTPUT_DIR,
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "market_pipeline.application.offers_report"
+    ]
+
+    assert len(records) == 2
+    started, not_generated = records
+    assert started.levelname == "INFO"
+    assert started.getMessage() == (
+        'event="offers report generation started" '
+        f"run_id={RUN_ID}"
+    )
+    assert not_generated.levelname == "INFO"
+    assert not_generated.getMessage() == (
+        'event="offers report not generated" '
+        f"run_id={RUN_ID} "
+        "outcome=run_not_found"
+    )
+
+
+def test_offers_report_logs_acquisition_failure_as_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
     acquisition_failure = AcquisitionFailure(
         requested_url="https://example.test/stores",
         method=AcquisitionMethod.HTTP,
@@ -226,31 +276,31 @@ def test_latest_offers_report_logs_acquisition_failure_as_error(
         retry_after_seconds=60,
     )
     report_generator = _make_report_generator(
-        current_offers,
+        run_offers,
         acquisition_failure,
     )
 
     with caplog.at_level(
         logging.ERROR,
-        logger="market_pipeline.application.latest_offers_report",
+        logger="market_pipeline.application.offers_report",
     ):
         report_generator.execute(
-            EXTERNAL_PRODUCT_ID,
-            REPORT_PATH,
+            RUN_ID,
+            OUTPUT_DIR,
         )
 
     records = [
         record
         for record in caplog.records
-        if record.name == "market_pipeline.application.latest_offers_report"
+        if record.name == "market_pipeline.application.offers_report"
     ]
 
     assert len(records) == 1
     acquisition, = records
     assert acquisition.levelname == "ERROR"
     assert acquisition.getMessage() == (
-        'event="latest offers report store catalog acquisition failed" '
-        "external_product_id=612 "
+        'event="offers report store catalog acquisition failed" '
+        f"run_id={RUN_ID} "
         "acquisition_outcome=http_error "
         "diagnostic_message='HTTP request returned status 429' "
         "status_code=429 "
@@ -258,72 +308,72 @@ def test_latest_offers_report_logs_acquisition_failure_as_error(
     )
 
 
-def test_latest_offers_report_logs_validation_failure_as_error(
+def test_offers_report_logs_validation_failure_as_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    current_offers = (_make_current_offer(),)
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
     content = '[{"storeID": "1", "storeName": "   "}]'
     acquisition_result = _make_acquisition_success(content)
     report_generator = _make_report_generator(
-        current_offers,
+        run_offers,
         acquisition_result,
     )
 
     with caplog.at_level(
         logging.ERROR,
-        logger="market_pipeline.application.latest_offers_report",
+        logger="market_pipeline.application.offers_report",
     ):
         report_generator.execute(
-            EXTERNAL_PRODUCT_ID,
-            REPORT_PATH,
+            RUN_ID,
+            OUTPUT_DIR,
         )
 
     records = [
         record
         for record in caplog.records
-        if record.name == "market_pipeline.application.latest_offers_report"
+        if record.name == "market_pipeline.application.offers_report"
     ]
 
     assert len(records) == 1
     validation, = records
     assert validation.levelname == "ERROR"
     assert validation.getMessage() == (
-        'event="latest offers report store catalog validation failed" '
-        "external_product_id=612 "
+        'event="offers report store catalog validation failed" '
+        f"run_id={RUN_ID} "
         "diagnostic_message="
         "'0.storeName: Value error, store_name must not be blank'"
     )
 
 
-def test_latest_offers_report_logs_empty_store_catalog_as_error(
+def test_offers_report_logs_empty_store_catalog_as_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    current_offers = (_make_current_offer(),)
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
     acquisition_result = _make_acquisition_success("[]")
     report_generator = _make_report_generator(
-        current_offers,
+        run_offers,
         acquisition_result,
     )
 
     with caplog.at_level(
         logging.ERROR,
-        logger="market_pipeline.application.latest_offers_report",
+        logger="market_pipeline.application.offers_report",
     ):
         report_generator.execute(
-            EXTERNAL_PRODUCT_ID,
-            REPORT_PATH,
+            RUN_ID,
+            OUTPUT_DIR,
         )
 
     records = [
         record
         for record in caplog.records
-        if record.name == "market_pipeline.application.latest_offers_report"
+        if record.name == "market_pipeline.application.offers_report"
     ]
 
     assert len(records) == 1
     empty_catalog, = records
     assert empty_catalog.levelname == "ERROR"
     assert empty_catalog.getMessage() == (
-        'event="latest offers report not generated: store catalog is empty" '
-        "external_product_id=612"
+        'event="offers report not generated: store catalog is empty" '
+        f"run_id={RUN_ID}"
     )

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 
 @dataclass(frozen=True, slots=True)
-class LatestOfferReportRow:
+class OfferReportRow:
     product_title: str
     store_name: str
     price: Decimal

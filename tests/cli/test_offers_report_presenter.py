@@ -1,0 +1,67 @@
+from market_pipeline.application.models import (
+    OffersReportOutcome,
+    OffersReportResult,
+)
+from market_pipeline.cli.offers_report_presenter import (
+    format_offers_report,
+)
+
+
+def test_offers_report_presenter_returns_report_saved_message_with_exported_offer_count(
+) -> None:
+    result = OffersReportResult(
+        outcome=OffersReportOutcome.REPORT_SAVED,
+        exported_offer_count=1,
+    )
+
+    expected_message = (
+        "Report saved successfully.\n"
+        "\n"
+        "Exported offers: 1"
+    )
+
+    actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message
+
+
+def test_offers_report_presenter_returns_no_offers_message() -> None:
+    result = OffersReportResult(
+        outcome=OffersReportOutcome.NO_OFFERS,
+        exported_offer_count=None,
+    )
+
+    expected_message = "No offers found. Report was not created."
+
+    actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message
+
+
+def test_offers_report_presenter_returns_store_catalog_unavailable_message() -> None:
+    result = OffersReportResult(
+        outcome=OffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
+        exported_offer_count=None,
+    )
+
+    expected_message = (
+        "Required marketplace information is unavailable. "
+        "Report was not created. Please try again later."
+    )
+
+    actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message
+
+
+def test_offers_report_presenter_returns_run_not_found_message() -> None:
+    result = OffersReportResult(
+        outcome=OffersReportOutcome.RUN_NOT_FOUND,
+        exported_offer_count=None,
+    )
+
+    expected_message = "No run was found for the provided ID."
+
+    actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message

@@ -4,13 +4,13 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from market_pipeline.export.excel_latest_offers_exporter import (
-    ExcelLatestOffersExporter,
+from market_pipeline.export.excel_offers_exporter import (
+    ExcelOffersExporter,
 )
-from market_pipeline.presentation.models import LatestOfferReportRow
+from market_pipeline.presentation.models import OfferReportRow
 
 
-def _make_report_row(**overrides: object) -> LatestOfferReportRow:
+def _make_report_row(**overrides: object) -> OfferReportRow:
     data = {
         "product_title": "Batman",
         "store_name": "Steam",
@@ -22,13 +22,13 @@ def _make_report_row(**overrides: object) -> LatestOfferReportRow:
     }
     data.update(overrides)
 
-    return LatestOfferReportRow(**data)
+    return OfferReportRow(**data)
 
 
 def test_export_writes_report_row_to_excel_file(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
-    report_row = LatestOfferReportRow(
+    report_row = OfferReportRow(
         product_title="Batman",
         store_name="Steam",
         price=Decimal("10.13"),
@@ -48,7 +48,7 @@ def test_export_writes_report_row_to_excel_file(tmp_path: Path) -> None:
         ),
         ("Batman", "Steam", 10.13, "USD", expected_observed_at),
     )
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((report_row,), workbook_path)
 
@@ -60,10 +60,10 @@ def test_export_writes_report_row_to_excel_file(tmp_path: Path) -> None:
 
 
 def test_export_styles_header_row(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_rows = ()
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export(report_rows, workbook_path)
 
@@ -81,11 +81,11 @@ def test_export_styles_header_row(tmp_path: Path) -> None:
 
 
 def test_export_formats_price_with_two_decimal_places(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_row = _make_report_row()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((report_row,), workbook_path)
 
@@ -99,11 +99,11 @@ def test_export_formats_price_with_two_decimal_places(tmp_path: Path) -> None:
 
 
 def test_export_formats_observed_at_as_datetime(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_row = _make_report_row()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((report_row,), workbook_path)
 
@@ -117,11 +117,11 @@ def test_export_formats_observed_at_as_datetime(tmp_path: Path) -> None:
 
 
 def test_export_freezes_header_row(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_row = _make_report_row()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((report_row,), workbook_path)
 
@@ -135,7 +135,7 @@ def test_export_freezes_header_row(tmp_path: Path) -> None:
 
 
 def test_export_enables_filter_for_report_range(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     steam_row = _make_report_row()
 
@@ -144,7 +144,7 @@ def test_export_enables_filter_for_report_range(tmp_path: Path) -> None:
         price=Decimal("7.34"),
     )
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export(
         (
@@ -164,7 +164,7 @@ def test_export_enables_filter_for_report_range(tmp_path: Path) -> None:
 
 
 def test_export_sets_report_column_widths(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     expected_widths = {
         "A": 36,
@@ -176,7 +176,7 @@ def test_export_sets_report_column_widths(tmp_path: Path) -> None:
 
     report_rows = ()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export(report_rows, workbook_path)
 
@@ -193,11 +193,11 @@ def test_export_sets_report_column_widths(tmp_path: Path) -> None:
 
 
 def test_export_writes_message_for_empty_report(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_rows = ()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export(report_rows, workbook_path)
 
@@ -216,11 +216,11 @@ def test_export_writes_message_for_empty_report(tmp_path: Path) -> None:
 
 
 def test_exporter_centers_headers_and_selected_report_values(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "latest_offers.xlsx"
+    workbook_path = tmp_path / "offers.xlsx"
 
     report_row = _make_report_row()
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((report_row,), workbook_path)
 
@@ -254,9 +254,9 @@ def test_exporter_centers_headers_and_selected_report_values(tmp_path: Path) -> 
 
 
 def test_export_creates_missing_parent_directories(tmp_path: Path) -> None:
-    workbook_path = tmp_path / "reports/custom/latest_offers_13.xlsx"
+    workbook_path = tmp_path / "reports/custom/offers_13.xlsx"
 
-    exporter = ExcelLatestOffersExporter()
+    exporter = ExcelOffersExporter()
 
     exporter.export((_make_report_row(),), workbook_path)
 
