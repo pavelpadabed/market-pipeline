@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Never
 from zoneinfo import ZoneInfo
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from market_pipeline.acquisition.models import (
     AcquisitionFailure,
     AcquisitionFailureOutcome,
@@ -110,6 +112,18 @@ class FakeOfferQuery:
     ) -> PipelineRunOffers | None:
         self.called_run_id = run_id
         return self.result
+
+
+class SqlAlchemyErrorOfferQuery:
+    def __init__(self) -> None:
+        self.called_run_id: int | None = None
+
+    def get_offers_for_run(
+        self,
+        run_id: int,
+    ) -> Never:
+        self.called_run_id = run_id
+        raise SQLAlchemyError("database unavailable")
 
 
 class FakeStoresAcquirer:
@@ -402,4 +416,38 @@ def test_generate_offers_report_returns_store_catalog_unavailable_on_empty_catal
     assert fake_exporter.called_path is None
 
     assert result.outcome is OffersReportOutcome.STORE_CATALOG_UNAVAILABLE
+    assert result.exported_offer_count is None
+
+
+def test_generate_offers_report_returns_data_retrieval_failed_on_query_error() -> None:
+    output_dir = Path("/reports")
+    error_query = SqlAlchemyErrorOfferQuery()
+
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    unexpected_validator = UnexpectedCallValidator()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
+
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        error_query,
+        unexpected_acquirer,
+        unexpected_validator,
+        unexpected_normalizer,
+        unexpected_presenter,
+        fake_exporter,
+    )
+
+    result = report_generator.execute(
+        RUN_ID,
+        output_dir,
+    )
+
+    assert error_query.called_run_id == RUN_ID
+
+    assert fake_exporter.called_report_rows is None
+    assert fake_exporter.called_path is None
+
+    assert result.outcome is OffersReportOutcome.DATA_RETRIEVAL_FAILED
     assert result.exported_offer_count is None

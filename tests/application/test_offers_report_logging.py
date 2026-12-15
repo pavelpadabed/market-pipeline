@@ -2,9 +2,11 @@ import logging
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Never
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from market_pipeline.acquisition.models import (
     AcquisitionFailure,
@@ -94,12 +96,29 @@ class FakeOfferQuery:
         return self.result
 
 
+class SqlAlchemyErrorOfferQuery:
+    def __init__(self) -> None:
+        self.called_run_id: int | None = None
+
+    def get_offers_for_run(
+        self,
+        run_id: int,
+    ) -> Never:
+        self.called_run_id = run_id
+        raise SQLAlchemyError("database unavailable")
+
+
 class FakeStoresAcquirer:
     def __init__(self, result: AcquisitionResult) -> None:
         self.result = result
 
     def acquire(self) -> AcquisitionResult:
         return self.result
+
+
+class UnexpectedCallStoresAcquirer:
+    def acquire(self) -> Never:
+        raise AssertionError("stores acquirer must not be called")
 
 
 class FakeExporter:
@@ -377,3 +396,52 @@ def test_offers_report_logs_empty_store_catalog_as_error(
         'event="offers report not generated: store catalog is empty" '
         f"run_id={RUN_ID}"
     )
+
+
+def test_offers_report_logs_data_retrieval_failed_as_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    error_query = SqlAlchemyErrorOfferQuery()
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    stores_validator = CheapSharkStoreCatalogValidator()
+    stores_normalizer = CheapSharkStoreCatalogNormalizer()
+    presenter = CheapSharkOffersPresenter()
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        error_query,
+        unexpected_acquirer,
+        stores_validator,
+        stores_normalizer,
+        presenter,
+        fake_exporter,
+    )
+
+    with caplog.at_level(
+        logging.ERROR,
+        logger="market_pipeline.application.offers_report",
+    ):
+        report_generator.execute(
+            RUN_ID,
+            OUTPUT_DIR,
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "market_pipeline.application.offers_report"
+    ]
+
+    assert len(records) == 1
+    error_record, = records
+    assert error_record.levelname == "ERROR"
+    assert error_record.getMessage() == (
+        'event="offers report data retrieval failed" '
+        f"run_id={RUN_ID} "
+        "diagnostic_message='database unavailable'"
+    )
+    assert error_record.exc_info is not None
+    exc_type, value, traceback = error_record.exc_info
+    assert exc_type is SQLAlchemyError
+    assert str(value) == "database unavailable"
+    assert traceback is not None

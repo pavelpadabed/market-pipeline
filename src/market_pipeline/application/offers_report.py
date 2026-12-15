@@ -1,6 +1,8 @@
 import logging
 from pathlib import Path
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from market_pipeline.acquisition.cheapshark_stores_acquirer import (
     CheapSharkStoresAcquirer,
 )
@@ -54,9 +56,23 @@ class GenerateCheapSharkOffersReport:
             "run_id=%s",
             run_id,
         )
-        run_offers = self.query.get_offers_for_run(
-            run_id,
-        )
+        try:
+            run_offers = self.query.get_offers_for_run(
+                run_id,
+            )
+        except SQLAlchemyError as exc:
+            logger.exception(
+                'event="offers report data retrieval failed" '
+                "run_id=%s "
+                "diagnostic_message=%r",
+                run_id,
+                str(exc),
+            )
+            return OffersReportResult(
+                outcome=OffersReportOutcome.DATA_RETRIEVAL_FAILED,
+                exported_offer_count=None,
+            )
+
         if run_offers is None:
             outcome = OffersReportOutcome.RUN_NOT_FOUND
             logger.info(

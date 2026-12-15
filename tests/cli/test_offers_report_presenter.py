@@ -65,3 +65,16 @@ def test_offers_report_presenter_returns_run_not_found_message() -> None:
     actual_message = format_offers_report(result)
 
     assert actual_message == expected_message
+
+
+def test_offers_report_presenter_returns_data_retrieval_failed_message() -> None:
+    result = OffersReportResult(
+        outcome=OffersReportOutcome.DATA_RETRIEVAL_FAILED,
+        exported_offer_count=None,
+    )
+
+    expected_message = "Could not retrieve offers for this run. Report was not created."
+
+    actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message

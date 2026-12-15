@@ -23,6 +23,8 @@ def format_offers_report(
             )
         case OffersReportOutcome.RUN_NOT_FOUND:
             return "No run was found for the provided ID."
+        case OffersReportOutcome.DATA_RETRIEVAL_FAILED:
+            return "Could not retrieve offers for this run. Report was not created."
         case _:
             raise ValueError(
                 f"unsupported offers report outcome: {result.outcome}"

@@ -14,6 +14,7 @@ class OffersReportOutcome(StrEnum):
     NO_OFFERS = "no_offers"
     STORE_CATALOG_UNAVAILABLE = "store_catalog_unavailable"
     REPORT_SAVED = "report_saved"
+    DATA_RETRIEVAL_FAILED = "data_retrieval_failed"
 
 
 class RunPipelineOutcome(StrEnum):
