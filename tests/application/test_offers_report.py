@@ -16,7 +16,10 @@ from market_pipeline.acquisition.models import (
 from market_pipeline.application.offers_report import (
     GenerateCheapSharkOffersReport,
 )
-from market_pipeline.application.models import OffersReportOutcome
+from market_pipeline.application.models import (
+    OffersReportExportFailure,
+    OffersReportOutcome,
+)
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
@@ -153,6 +156,21 @@ class FakeExporter:
     ) -> None:
         self.called_report_rows = report_rows
         self.called_path = path
+
+
+class OSErrorExporter:
+    def __init__(self) -> None:
+        self.called_report_rows: tuple[OfferReportRow, ...] | None = None
+        self.called_path: Path | None = None
+
+    def export(
+        self,
+        report_rows: tuple[OfferReportRow, ...],
+        path: Path,
+    ) -> Never:
+        self.called_report_rows = report_rows
+        self.called_path = path
+        raise OSError("report file could not be written")
 
 
 class UnexpectedCallValidator:
@@ -451,3 +469,54 @@ def test_generate_offers_report_returns_data_retrieval_failed_on_query_error() -
 
     assert result.outcome is OffersReportOutcome.DATA_RETRIEVAL_FAILED
     assert result.exported_offer_count is None
+
+
+def test_generate_offers_report_returns_export_failure_on_export_error() -> None:
+    output_dir = Path("/reports")
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    fake_query = FakeOfferQuery(run_offers)
+    expected_report_path = output_dir / (
+        f"offers_game_{EXTERNAL_PRODUCT_ID}_"
+        f"run_{RUN_ID}.xlsx"
+    )
+    expected_rows = (
+        OfferReportRow(
+            product_title="Batman",
+            store_name="Steam",
+            price=Decimal("12.99"),
+            currency="USD",
+            observed_at=FINISHED_AT,
+        ),
+    )
+
+    content = '[{"storeID": "1", "storeName": "Steam"}]'
+    acquisition_result = _make_acquisition_success(content)
+    fake_acquirer = FakeStoresAcquirer(acquisition_result)
+
+    stores_validator = CheapSharkStoreCatalogValidator()
+    stores_normalizer = CheapSharkStoreCatalogNormalizer()
+
+    presenter = CheapSharkOffersPresenter()
+
+    os_error_exporter = OSErrorExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        fake_query,
+        fake_acquirer,
+        stores_validator,
+        stores_normalizer,
+        presenter,
+        os_error_exporter,
+    )
+
+    result = report_generator.execute(
+        RUN_ID,
+        output_dir,
+    )
+
+    assert os_error_exporter.called_report_rows == expected_rows
+    assert os_error_exporter.called_path == expected_report_path
+
+    assert isinstance(result, OffersReportExportFailure)
+    assert result.report_rows == expected_rows
+    assert result.attempted_path == expected_report_path

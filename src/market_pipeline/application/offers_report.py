@@ -8,6 +8,7 @@ from market_pipeline.acquisition.cheapshark_stores_acquirer import (
 )
 from market_pipeline.acquisition.models import AcquisitionFailure
 from market_pipeline.application.models import (
+    OffersReportExportFailure,
     OffersReportOutcome,
     OffersReportResult,
 )
@@ -50,7 +51,7 @@ class GenerateCheapSharkOffersReport:
         self,
         run_id: int,
         output_dir: Path,
-    ) -> OffersReportResult:
+    ) -> OffersReportResult | OffersReportExportFailure:
         logger.info(
             'event="offers report generation started" '
             "run_id=%s",
@@ -158,7 +159,14 @@ class GenerateCheapSharkOffersReport:
             f"offers_game_{run_offers.requested_external_product_id}_"
             f"run_{run_id}.xlsx"
         )
-        self.exporter.export(report_rows, path)
+
+        try:
+            self.exporter.export(report_rows, path)
+        except OSError:
+            return OffersReportExportFailure(
+                report_rows=report_rows,
+                attempted_path=path,
+            )
 
         logger.info(
             'event="offers report saved" '

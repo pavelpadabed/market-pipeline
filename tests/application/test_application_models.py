@@ -1,13 +1,38 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+
 import pytest
 
 from market_pipeline.application.models import (
     GameSearchFailure,
     GameSearchFailureOutcome,
+    OffersReportExportFailure,
     OffersReportOutcome,
     OffersReportResult,
     RunPipelineOutcome,
     RunPipelineResult,
 )
+from market_pipeline.presentation.models import OfferReportRow
+
+OBSERVED_AT = datetime(
+    2026,
+    12,
+    16,
+    16,
+    37,
+    tzinfo=UTC,
+)
+
+
+def _make_offer_report_row() -> OfferReportRow:
+    return OfferReportRow(
+        product_title="The Witcher 3",
+        store_name="Steam",
+        price=Decimal("13.13"),
+        currency="USD",
+        observed_at=OBSERVED_AT,
+    )
 
 
 def _make_run_pipeline_result(**overrides: object) -> RunPipelineResult:
@@ -602,3 +627,99 @@ def test_offers_report_result_preserves_none_count_when_report_is_not_saved(
 
     assert actual_result.outcome is outcome_without_report
     assert actual_result.exported_offer_count is None
+
+
+def test_offers_report_export_failure_preserves_report_rows_and_attempted_path() -> None:
+    expected_attempted_path = Path("output/test_file.xlsx")
+    offer_report_row = _make_offer_report_row()
+
+    expected_data = {
+        "report_rows": (offer_report_row,),
+        "attempted_path": expected_attempted_path,
+    }
+
+    result = OffersReportExportFailure(**expected_data)
+
+    assert result.report_rows == expected_data["report_rows"]
+    assert result.attempted_path == expected_data["attempted_path"]
+
+
+@pytest.mark.parametrize(
+    "invalid_report_rows",
+    [
+        [_make_offer_report_row()],
+        {_make_offer_report_row()},
+        "invalid report rows",
+        _make_offer_report_row(),
+        None,
+    ],
+)
+def test_offers_report_export_failure_rejects_non_tuple_report_rows(
+    invalid_report_rows: object,
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match="report_rows must have type tuple",
+    ):
+        OffersReportExportFailure(
+            report_rows=invalid_report_rows,
+            attempted_path=Path("output/test_file.xlsx"),
+        )
+
+
+def test_offers_report_export_failure_rejects_empty_report_rows() -> None:
+    with pytest.raises(
+        ValueError,
+        match="report_rows must not be empty",
+    ):
+        OffersReportExportFailure(
+            report_rows=(),
+            attempted_path=Path("output/test_file.xlsx"),
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_report_rows",
+    [
+        ("invalid report row",),
+        (
+            OffersReportResult(
+                outcome=OffersReportOutcome.RUN_NOT_FOUND,
+                exported_offer_count=None,
+            ),
+        ),
+        (_make_offer_report_row(), None),
+    ],
+)
+def test_offers_report_export_failure_rejects_invalid_report_row_type(
+    invalid_report_rows: tuple[object, ...],
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match="report_rows must contain only OfferReportRow instances",
+    ):
+        OffersReportExportFailure(
+            report_rows=invalid_report_rows,
+            attempted_path=Path("output/test_file.xlsx"),
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_attempted_path",
+    [
+        "output/test_file.xlsx",
+        None,
+        object(),
+    ],
+)
+def test_offers_report_export_failure_rejects_invalid_attempted_path_type(
+    invalid_attempted_path: object,
+) -> None:
+    with pytest.raises(
+        TypeError,
+        match="attempted_path must be an instance of Path",
+    ):
+        OffersReportExportFailure(
+            report_rows=(_make_offer_report_row(),),
+            attempted_path=invalid_attempted_path,
+        )

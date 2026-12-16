@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
+
+from market_pipeline.presentation.models import OfferReportRow
 
 
 class GameSearchFailureOutcome(StrEnum):
@@ -229,3 +232,24 @@ class OffersReportResult:
             raise ValueError(
                 "exported_offer_count must be None when report is not saved"
             )
+
+
+@dataclass(frozen=True, slots=True)
+class OffersReportExportFailure:
+    report_rows: tuple[OfferReportRow, ...]
+    attempted_path: Path
+
+    def __post_init__(self) -> None:
+        if type(self.report_rows) is not tuple:
+            raise TypeError("report_rows must have type tuple")
+        if not self.report_rows:
+            raise ValueError("report_rows must not be empty")
+        if any(
+            not isinstance(report_row, OfferReportRow)
+            for report_row in self.report_rows
+        ):
+            raise TypeError(
+                "report_rows must contain only OfferReportRow instances"
+            )
+        if not isinstance(self.attempted_path, Path):
+            raise TypeError("attempted_path must be an instance of Path")
