@@ -19,6 +19,7 @@ from market_pipeline.application.offers_report import (
 from market_pipeline.application.models import (
     OffersReportExportFailure,
     OffersReportOutcome,
+    OffersReportResult,
 )
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
@@ -115,6 +116,14 @@ class FakeOfferQuery:
     ) -> PipelineRunOffers | None:
         self.called_run_id = run_id
         return self.result
+
+
+class UnexpectedCallOfferQuery:
+    def get_offers_for_run(
+        self,
+        run_id: int,
+    ) -> Never:
+        raise AssertionError("offer query must not be called")
 
 
 class SqlAlchemyErrorOfferQuery:
@@ -520,3 +529,101 @@ def test_generate_offers_report_returns_export_failure_on_export_error() -> None
     assert isinstance(result, OffersReportExportFailure)
     assert result.report_rows == expected_rows
     assert result.attempted_path == expected_report_path
+
+
+def test_retry_export_returns_report_saved() -> None:
+    report_rows = (
+        OfferReportRow(
+            product_title="Batman",
+            store_name="Steam",
+            price=Decimal("12.99"),
+            currency="USD",
+            observed_at=FINISHED_AT,
+        ),
+    )
+    attempted_path = Path(
+        f"/reports/offers_game_{EXTERNAL_PRODUCT_ID}_run_{RUN_ID}.xlsx"
+    )
+    export_failure = OffersReportExportFailure(
+        report_rows=report_rows,
+        attempted_path=attempted_path,
+    )
+    new_output_dir = Path("/new-reports")
+    expected_retry_path = new_output_dir / attempted_path.name
+
+    unexpected_query = UnexpectedCallOfferQuery()
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    unexpected_validator = UnexpectedCallValidator()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        unexpected_query,
+        unexpected_acquirer,
+        unexpected_validator,
+        unexpected_normalizer,
+        unexpected_presenter,
+        fake_exporter,
+    )
+
+    result = report_generator.retry_export(
+        export_failure,
+        new_output_dir,
+    )
+
+    assert fake_exporter.called_report_rows == report_rows
+    assert fake_exporter.called_path == expected_retry_path
+
+    assert isinstance(result, OffersReportResult)
+    assert result.outcome is OffersReportOutcome.REPORT_SAVED
+    assert result.exported_offer_count == len(report_rows)
+
+
+def test_retry_export_returns_export_failure_on_export_error() -> None:
+    report_rows = (
+        OfferReportRow(
+            product_title="Batman",
+            store_name="Steam",
+            price=Decimal("12.99"),
+            currency="USD",
+            observed_at=FINISHED_AT,
+        ),
+    )
+    attempted_path = Path(
+        f"/reports/offers_game_{EXTERNAL_PRODUCT_ID}_run_{RUN_ID}.xlsx"
+    )
+    export_failure = OffersReportExportFailure(
+        report_rows=report_rows,
+        attempted_path=attempted_path,
+    )
+    new_output_dir = Path("/new-reports")
+    expected_retry_path = new_output_dir / attempted_path.name
+
+    unexpected_query = UnexpectedCallOfferQuery()
+    unexpected_acquirer = UnexpectedCallStoresAcquirer()
+    unexpected_validator = UnexpectedCallValidator()
+    unexpected_normalizer = UnexpectedCallNormalizer()
+    unexpected_presenter = UnexpectedCallPresenter()
+    os_error_exporter = OSErrorExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        unexpected_query,
+        unexpected_acquirer,
+        unexpected_validator,
+        unexpected_normalizer,
+        unexpected_presenter,
+        os_error_exporter,
+    )
+
+    result = report_generator.retry_export(
+        export_failure,
+        new_output_dir,
+    )
+
+    assert os_error_exporter.called_report_rows == report_rows
+    assert os_error_exporter.called_path == expected_retry_path
+
+    assert isinstance(result, OffersReportExportFailure)
+    assert result.report_rows == report_rows
+    assert result.attempted_path == expected_retry_path

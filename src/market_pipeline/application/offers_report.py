@@ -162,7 +162,16 @@ class GenerateCheapSharkOffersReport:
 
         try:
             self.exporter.export(report_rows, path)
-        except OSError:
+        except OSError as exc:
+            logger.exception(
+                'event="offers report export failed" '
+                "run_id=%s "
+                "path=%s "
+                "diagnostic_message=%r",
+                run_id,
+                path,
+                str(exc),
+            )
             return OffersReportExportFailure(
                 report_rows=report_rows,
                 attempted_path=path,
@@ -176,6 +185,37 @@ class GenerateCheapSharkOffersReport:
             path.name,
         )
 
+        return OffersReportResult(
+            outcome=OffersReportOutcome.REPORT_SAVED,
+            exported_offer_count=len(report_rows),
+        )
+
+    def retry_export(
+        self,
+        export_failure: OffersReportExportFailure,
+        new_output_dir: Path,
+    ) -> OffersReportResult | OffersReportExportFailure:
+        report_rows = export_failure.report_rows
+        new_path = new_output_dir / export_failure.attempted_path.name
+        try:
+            self.exporter.export(report_rows, new_path)
+        except OSError as exc:
+            logger.exception(
+                'event="offers report export retry failed" '
+                "path=%s "
+                "diagnostic_message=%r",
+                new_path,
+                str(exc),
+            )
+            return OffersReportExportFailure(
+                report_rows=report_rows,
+                attempted_path=new_path,
+            )
+        logger.info(
+            'event="offers report export retry succeeded" '
+            "output_file_name=%s",
+            new_path.name,
+        )
         return OffersReportResult(
             outcome=OffersReportOutcome.REPORT_SAVED,
             exported_offer_count=len(report_rows),

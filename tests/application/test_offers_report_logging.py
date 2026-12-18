@@ -18,6 +18,7 @@ from market_pipeline.acquisition.models import (
 from market_pipeline.application.offers_report import (
     GenerateCheapSharkOffersReport,
 )
+from market_pipeline.application.models import OffersReportExportFailure
 from market_pipeline.normalization.cheapshark_store_catalog_normalizer import (
     CheapSharkStoreCatalogNormalizer,
 )
@@ -50,6 +51,7 @@ FINISHED_AT = datetime(
 EXTERNAL_PRODUCT_ID = 612
 RUN_ID = 13
 OUTPUT_DIR = Path("/reports")
+LOGGER_NAME = "market_pipeline.application.offers_report"
 
 
 def _make_acquisition_success(content: str) -> AcquisitionSuccess:
@@ -133,6 +135,15 @@ class FakeExporter:
     ) -> None:
         self.called_report_rows = report_rows
         self.called_path = path
+
+
+class OSErrorExporter:
+    def export(
+        self,
+        report_rows: tuple[OfferReportRow, ...],
+        path: Path,
+    ) -> Never:
+        raise OSError("report file could not be written")
 
 
 def _make_report_generator(
@@ -445,3 +456,192 @@ def test_offers_report_logs_data_retrieval_failed_as_error(
     assert exc_type is SQLAlchemyError
     assert str(value) == "database unavailable"
     assert traceback is not None
+
+
+def test_offers_report_logs_offers_export_failure_as_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    run_offers = _make_pipeline_run_offers((_make_run_offer(),))
+    content = '[{"storeID": "1", "storeName": "Steam"}]'
+    acquisition_result = _make_acquisition_success(content)
+    expected_path = (
+        f"{OUTPUT_DIR}/offers_game_{EXTERNAL_PRODUCT_ID}_"
+        f"run_{RUN_ID}.xlsx"
+    )
+
+    fake_query = FakeOfferQuery(run_offers)
+    fake_acquirer = FakeStoresAcquirer(acquisition_result)
+    stores_validator = CheapSharkStoreCatalogValidator()
+    stores_normalizer = CheapSharkStoreCatalogNormalizer()
+    presenter = CheapSharkOffersPresenter()
+
+    os_error_exporter = OSErrorExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        fake_query,
+        fake_acquirer,
+        stores_validator,
+        stores_normalizer,
+        presenter,
+        os_error_exporter,
+    )
+
+    with caplog.at_level(
+        logging.ERROR,
+        logger="market_pipeline.application.offers_report",
+    ):
+        report_generator.execute(
+            RUN_ID,
+            OUTPUT_DIR,
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "market_pipeline.application.offers_report"
+    ]
+
+    assert len(records) == 1
+    error_record, = records
+    assert error_record.levelname == "ERROR"
+    assert error_record.getMessage() == (
+        'event="offers report export failed" '
+        f"run_id={RUN_ID} "
+        f"path={expected_path} "
+        "diagnostic_message='report file could not be written'"
+    )
+    assert error_record.exc_info is not None
+    record_type, record_value, record_traceback = error_record.exc_info
+    assert record_type is OSError
+    assert str(record_value) == "report file could not be written"
+    assert record_traceback is not None
+
+
+def test_offers_report_logs_offers_retry_export_failure_as_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    report_rows = OfferReportRow(
+        product_title="Skyrim",
+        store_name="Steam",
+        price=Decimal("13.13"),
+        currency="USD",
+        observed_at=FINISHED_AT,
+    )
+    attempted_path = Path(
+        f"{OUTPUT_DIR}/offers_game_{EXTERNAL_PRODUCT_ID}_"
+        f"run_{RUN_ID}.xlsx"
+    )
+    new_output_dir = Path("/new_reports")
+    expected_path = new_output_dir / attempted_path.name
+
+    export_failure = OffersReportExportFailure(
+        report_rows=(report_rows,),
+        attempted_path=attempted_path,
+    )
+
+    query = SqlAlchemyErrorOfferQuery()
+    acquirer = UnexpectedCallStoresAcquirer()
+    validator = CheapSharkStoreCatalogValidator()
+    normalizer = CheapSharkStoreCatalogNormalizer()
+    presenter = CheapSharkOffersPresenter()
+    os_error_exporter = OSErrorExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        query,
+        acquirer,
+        validator,
+        normalizer,
+        presenter,
+        os_error_exporter,
+    )
+
+    with caplog.at_level(
+        logging.ERROR,
+        logger=LOGGER_NAME,
+    ):
+        report_generator.retry_export(
+            export_failure,
+            new_output_dir,
+        )
+
+    records = [
+        record
+        for record in caplog.records
+        if record.name == LOGGER_NAME
+    ]
+
+    assert len(records) == 1
+    error_record, = records
+    assert error_record.levelname == "ERROR"
+    assert error_record.getMessage() == (
+        'event="offers report export retry failed" '
+        f"path={expected_path} "
+        "diagnostic_message='report file could not be written'"
+    )
+    assert error_record.exc_info is not None
+    record_type, record_value, record_traceback = error_record.exc_info
+    assert record_type is OSError
+    assert str(record_value) == "report file could not be written"
+    assert record_traceback is not None
+
+
+def test_offers_report_logs_successful_export_retry_as_info(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    report_row = OfferReportRow(
+        product_title="Skyrim",
+        store_name="Steam",
+        price=Decimal("13.13"),
+        currency="USD",
+        observed_at=FINISHED_AT,
+    )
+    attempted_path = Path(
+        f"{OUTPUT_DIR}/offers_game_{EXTERNAL_PRODUCT_ID}_"
+        f"run_{RUN_ID}.xlsx"
+    )
+    new_output_dir = Path("/new_reports")
+    expected_path = new_output_dir / attempted_path.name
+
+    export_failure = OffersReportExportFailure(
+        report_rows=(report_row,),
+        attempted_path=attempted_path,
+    )
+
+    query = SqlAlchemyErrorOfferQuery()
+    acquirer = UnexpectedCallStoresAcquirer()
+    validator = CheapSharkStoreCatalogValidator()
+    normalizer = CheapSharkStoreCatalogNormalizer()
+    presenter = CheapSharkOffersPresenter()
+    fake_exporter = FakeExporter()
+
+    report_generator = GenerateCheapSharkOffersReport(
+        query,
+        acquirer,
+        validator,
+        normalizer,
+        presenter,
+        fake_exporter,
+    )
+
+    with caplog.at_level(
+        logging.INFO,
+        logger=LOGGER_NAME,
+    ):
+        report_generator.retry_export(
+            export_failure,
+            new_output_dir,
+        )
+    records = [
+        record
+        for record in caplog.records
+        if record.name == LOGGER_NAME
+    ]
+
+    assert len(records) == 1
+    info_record, = records
+    assert info_record.levelname == "INFO"
+    assert info_record.getMessage() == (
+        'event="offers report export retry succeeded" '
+        f"output_file_name={expected_path.name}"
+    )
+    assert info_record.exc_info is None
