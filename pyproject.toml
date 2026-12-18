@@ -35,3 +35,8 @@ markers = [
 where = ["src"]
 include = ["market_pipeline*"]
 namespaces = false
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.8",
+]
