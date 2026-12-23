@@ -3,6 +3,8 @@ from market_pipeline.application.models import (
     OffersReportResult,
 )
 from market_pipeline.cli.offers_report_presenter import (
+    format_export_failure_prompt,
+    format_export_retry_failed_message,
     format_offers_report,
 )
 
@@ -76,5 +78,28 @@ def test_offers_report_presenter_returns_data_retrieval_failed_message() -> None
     expected_message = "Could not retrieve offers for this run. Report was not created."
 
     actual_message = format_offers_report(result)
+
+    assert actual_message == expected_message
+
+
+def test_format_export_failure_prompt_includes_run_id_and_retry_options() -> None:
+    run_id = 13
+    expected_message = (
+        "Could not save the report file.\n"
+        f"Save Run ID {run_id} to generate the report later with --run-id {run_id}.\n"
+        "Enter a new output directory to retry now, or 'q' to quit: "
+    )
+    actual_message = format_export_failure_prompt(run_id)
+
+    assert actual_message == expected_message
+
+
+def test_format_export_retry_failed_message_includes_run_id() -> None:
+    run_id = 85
+    expected_message = (
+        "Could not save the report file after retrying.\n"
+        f"Save Run ID {run_id} to generate the report later with --run-id {run_id}."
+    )
+    actual_message = format_export_retry_failed_message(run_id)
 
     assert actual_message == expected_message
