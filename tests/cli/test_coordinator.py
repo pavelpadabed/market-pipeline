@@ -1053,3 +1053,81 @@ def test_run_displays_retry_failure_after_pipeline_export_failure(
     assert actual_export_failure == execute_export_failure
     assert actual_output_dir == NEW_OUTPUT_DIR
     assert captured.out == expected_output
+
+
+def test_run_displays_run_id_on_data_retrieval_failure(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    report_result = OffersReportResult(
+        outcome=OffersReportOutcome.DATA_RETRIEVAL_FAILED,
+        exported_offer_count=None,
+    )
+    expected_message = (
+        "Could not retrieve offers for this run. "
+        "Report was not created.\n"
+        "Please try again later with --run-id 13."
+    )
+    expected_output = f"{expected_message}\n"
+    search_games = UnexpectedCallSearchGames()
+    run_pipeline = UnexpectedCallRunPipeline()
+    fake_report_generator = FakeOffersReportGenerator(report_result)
+
+    coordinator = CliCoordinator(
+        search_games,
+        run_pipeline,
+        fake_report_generator,
+    )
+
+    coordinator.run(RUN_ID_ARGS)
+
+    captured = capsys.readouterr()
+
+    assert captured.out == expected_output
+
+
+def test_run_displays_run_id_on_store_catalog_unavailable(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    game_search_result = _make_game_search_success()
+    run_pipeline_result = RunPipelineResult(
+        run_id=42,
+        outcome=RunPipelineOutcome.OFFERS_SAVED,
+        retry_after_seconds=None,
+        source_record_count=1,
+        saved_observation_count=1,
+        rejected_record_count=0,
+    )
+    report_result = OffersReportResult(
+        outcome=OffersReportOutcome.STORE_CATALOG_UNAVAILABLE,
+        exported_offer_count=None,
+    )
+    expected_message = (
+        "Pipeline completed successfully:\n"
+        "\n"
+        "Offers found: 1\n"
+        "Offers saved: 1\n"
+        "\n"
+        "Required marketplace information is unavailable. "
+        "Report was not created.\n"
+        "Please try again later with --run-id 42."
+    )
+    expected_output = f"{expected_message}\n"
+
+    fake_game_search = FakeSearchGames(game_search_result)
+    fake_run_pipeline = FakeRunPipeline(run_pipeline_result)
+    fake_report_generator = FakeOffersReportGenerator(report_result)
+
+    monkeypatch.setattr("builtins.input", fake_selection_input)
+
+    coordinator = CliCoordinator(
+        fake_game_search,
+        fake_run_pipeline,
+        fake_report_generator,
+    )
+
+    coordinator.run(QUERY_ARGS)
+
+    captured = capsys.readouterr()
+
+    assert captured.out == expected_output

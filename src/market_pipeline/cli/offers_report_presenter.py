@@ -6,6 +6,7 @@ from market_pipeline.application.models import (
 
 def format_offers_report(
     result: OffersReportResult,
+    run_id: int,
 ) -> str:
     match result.outcome:
         case OffersReportOutcome.NO_OFFERS:
@@ -13,7 +14,8 @@ def format_offers_report(
         case OffersReportOutcome.STORE_CATALOG_UNAVAILABLE:
             return (
                 "Required marketplace information is unavailable. "
-                "Report was not created. Please try again later."
+                "Report was not created.\n"
+                f"Please try again later with --run-id {run_id}."
             )
         case OffersReportOutcome.REPORT_SAVED:
             return (
@@ -24,7 +26,11 @@ def format_offers_report(
         case OffersReportOutcome.RUN_NOT_FOUND:
             return "No run was found for the provided ID."
         case OffersReportOutcome.DATA_RETRIEVAL_FAILED:
-            return "Could not retrieve offers for this run. Report was not created."
+            return (
+                "Could not retrieve offers for this run. "
+                "Report was not created.\n"
+                f"Please try again later with --run-id {run_id}."
+            )
         case _:
             raise ValueError(
                 f"unsupported offers report outcome: {result.outcome}"

@@ -8,6 +8,8 @@ from market_pipeline.cli.offers_report_presenter import (
     format_offers_report,
 )
 
+RUN_ID = 13
+
 
 def test_offers_report_presenter_returns_report_saved_message_with_exported_offer_count(
 ) -> None:
@@ -22,7 +24,7 @@ def test_offers_report_presenter_returns_report_saved_message_with_exported_offe
         "Exported offers: 1"
     )
 
-    actual_message = format_offers_report(result)
+    actual_message = format_offers_report(result, RUN_ID)
 
     assert actual_message == expected_message
 
@@ -35,7 +37,7 @@ def test_offers_report_presenter_returns_no_offers_message() -> None:
 
     expected_message = "No offers found. Report was not created."
 
-    actual_message = format_offers_report(result)
+    actual_message = format_offers_report(result, RUN_ID)
 
     assert actual_message == expected_message
 
@@ -48,10 +50,11 @@ def test_offers_report_presenter_returns_store_catalog_unavailable_message() -> 
 
     expected_message = (
         "Required marketplace information is unavailable. "
-        "Report was not created. Please try again later."
+        "Report was not created.\n"
+        f"Please try again later with --run-id {RUN_ID}."
     )
 
-    actual_message = format_offers_report(result)
+    actual_message = format_offers_report(result, RUN_ID)
 
     assert actual_message == expected_message
 
@@ -64,7 +67,7 @@ def test_offers_report_presenter_returns_run_not_found_message() -> None:
 
     expected_message = "No run was found for the provided ID."
 
-    actual_message = format_offers_report(result)
+    actual_message = format_offers_report(result, RUN_ID)
 
     assert actual_message == expected_message
 
@@ -75,9 +78,13 @@ def test_offers_report_presenter_returns_data_retrieval_failed_message() -> None
         exported_offer_count=None,
     )
 
-    expected_message = "Could not retrieve offers for this run. Report was not created."
+    expected_message = (
+        "Could not retrieve offers for this run. "
+        "Report was not created.\n"
+        f"Please try again later with --run-id {RUN_ID}."
+    )
 
-    actual_message = format_offers_report(result)
+    actual_message = format_offers_report(result, RUN_ID)
 
     assert actual_message == expected_message
 

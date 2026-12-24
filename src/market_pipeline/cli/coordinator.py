@@ -77,11 +77,11 @@ class CliCoordinator:
                             display_message("")
                             display_message(export_retry_failed_message)
                             return
-                        report_message = format_offers_report(retry_result)
+                        report_message = format_offers_report(retry_result, run_id)
                         display_message("")
                         display_message(report_message)
                         return
-                    report_message = format_offers_report(report_result)
+                    report_message = format_offers_report(report_result, run_id)
                     display_message("")
                     display_message(report_message)
                 case (
@@ -116,10 +116,10 @@ class CliCoordinator:
                     export_retry_failed_message = format_export_retry_failed_message(run_id)
                     display_message(export_retry_failed_message)
                     return
-                report_message = format_offers_report(retry_result)
+                report_message = format_offers_report(retry_result, run_id)
                 display_message(report_message)
                 return
-            report_message = format_offers_report(report_result)
+            report_message = format_offers_report(report_result, run_id)
             display_message(report_message)
 
     def select_game(self, query: str) -> int | None:
