@@ -1,3 +1,4 @@
+import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -102,4 +103,11 @@ class ExcelOffersExporter:
         worksheet.auto_filter.ref = f"A1:E{1 + len(report_rows)}"
 
         path.parent.mkdir(parents=True, exist_ok=True)
-        workbook.save(path)
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent,
+            delete_on_close=False,
+        ) as tmp_file:
+            tmp_file.close()
+            tmp_path = Path(tmp_file.name)
+            workbook.save(tmp_path)
+            tmp_path.replace(path)

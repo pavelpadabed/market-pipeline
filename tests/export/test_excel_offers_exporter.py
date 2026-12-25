@@ -1,13 +1,20 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Never
 
-from openpyxl import load_workbook
+import pytest
+from openpyxl import Workbook, load_workbook
 
 from market_pipeline.export.excel_offers_exporter import (
     ExcelOffersExporter,
 )
 from market_pipeline.presentation.models import OfferReportRow
+
+
+def fake_save(_self, path: Path) -> Never:
+    path.write_bytes(b"test")
+    raise OSError("file could not be written")
 
 
 def _make_report_row(**overrides: object) -> OfferReportRow:
@@ -261,3 +268,24 @@ def test_export_creates_missing_parent_directories(tmp_path: Path) -> None:
     exporter.export((_make_report_row(),), workbook_path)
 
     assert workbook_path.parent.is_dir()
+
+
+def test_export_preserves_existing_file_when_overwrite_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workbook_path = tmp_path / "offers_game_513_run_13.xlsx"
+    report_row = _make_report_row()
+
+    exporter = ExcelOffersExporter()
+
+    exporter.export((report_row,), workbook_path)
+
+    original_bytes = workbook_path.read_bytes()
+
+    monkeypatch.setattr(Workbook, "save", fake_save)
+
+    with pytest.raises(OSError, match="file could not be written"):
+        exporter.export((report_row,), workbook_path)
+
+    assert original_bytes == workbook_path.read_bytes()
